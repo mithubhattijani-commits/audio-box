@@ -55,7 +55,7 @@ import 'captions_history_screen.dart';
 /// burn-in runs (ad-unlock, fail-soft — skipped = no export,
 /// unavailable = the export runs anyway); that same ad covers the
 /// download, no second ad for the same file. The burn-in ALSO costs
-/// 25 coins per started minute of video (v1.0.15, min 25, cap 250),
+/// 10 coins per started minute of video (v1.0.15, min 10, cap 100),
 /// charged after the ad unlock and refunded in full on failure or
 /// cancel. Copying captions is free (no ad).
 ///
@@ -808,7 +808,7 @@ class _CaptionGeneratorScreenState extends State<CaptionGeneratorScreen> {
   /// fail-soft, the export runs anyway. The same ad covers the
   /// download — no second ad is shown for this file.
   /// COINS (v1.0.15): the burn-in also costs 25 coins per started
-  /// minute of video (min 25, cap 250) — charged after the ad unlock
+  /// minute of video (min 10, cap 100) — charged after the ad unlock
   /// and refunded in full when the export fails or is cancelled.
   Future<void> _exportVideo() async {
     final file = _file;
