@@ -31,24 +31,24 @@ void main() {
       expect(OnDeviceTranscriptionService.transcriptionCostCoins, 25);
     });
 
-    test('video burn-in: 25/min, min 25, cap 250', () {
-      expect(VideoExportService.coinsPerMinute, 25);
-      expect(VideoExportService.costForDuration(null), 25);
+    test('video burn-in: 10/min, min 10, cap 100', () {
+      expect(VideoExportService.coinsPerMinute, 10);
+      expect(VideoExportService.costForDuration(null), 10);
       expect(
         VideoExportService.costForDuration(const Duration(seconds: 30)),
-        25,
+        10,
       );
       expect(
         VideoExportService.costForDuration(const Duration(minutes: 2)),
-        50,
+        20,
       );
       expect(
         VideoExportService.costForDuration(const Duration(minutes: 10)),
-        250,
+        100,
       );
       expect(
         VideoExportService.costForDuration(const Duration(minutes: 30)),
-        250,
+        100,
       );
     });
 

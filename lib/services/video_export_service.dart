@@ -96,12 +96,13 @@ enum VideoExportUnlock {
 /// export runs anyway.
 ///
 /// COINS (v1.0.15): the burn-in also costs [coinsPerMinute] coins per
-/// started minute of video ([costForDuration], min 25, cap 250) —
+/// started minute of video ([costForDuration], min 10, cap 100) —
 /// ffmpeg re-encodes every frame, so the price scales with the video
 /// length. Charged by the caller BEFORE the export runs (after the
 /// ad unlock) and refunded in full when the export fails or is
 /// cancelled. The ad unlock above stays exactly as it is — same as
 /// TTS Studio: coins pay for the work, the ad pays for delivery.
+/// (ffmpeg work, no AI — the same light tier as the Converter.)
 ///
 /// The ASS subtitles filter is tried first (full style: colours,
 /// karaoke, outline, position). If it fails, a per-line drawtext
@@ -111,10 +112,10 @@ class VideoExportService {
   /// Coins per started minute of video for a burn-in export
   /// (v1.0.15). Same rounding as captions: ceil to whole minutes,
   /// min 1, cap 10 (see [costForDuration]).
-  static const int coinsPerMinute = 25;
+  static const int coinsPerMinute = 10;
 
   /// Coins for a burn-in of [duration]: [coinsPerMinute] per started
-  /// minute, min 25, cap 250.
+  /// minute, min 10, cap 100.
   static int costForDuration(Duration? duration) =>
       CaptionService.costForDuration(duration, coinsPerMinute);
 
