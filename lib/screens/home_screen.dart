@@ -19,6 +19,7 @@ import 'caption_translator_screen.dart';
 import 'converter_screen.dart';
 import 'speech_writer_screen.dart';
 import 'video_caption_maker_screen.dart';
+import 'voice_enhance_screen.dart';
 
 /// Home: live ticker, announcement, sponsored ad, coin balance, tools
 /// grid, latest articles.
@@ -136,6 +137,18 @@ class HomeScreen extends StatelessWidget {
         onTap: () => Navigator.of(context).push(
           MaterialPageRoute(
             builder: (_) => CaptionTranslatorScreen(coins: coins),
+          ),
+        ),
+      ),
+      _Tool(
+        icon: Icons.auto_fix_high,
+        label: AppStrings.tr('voice_enhance', locale),
+        onTap: () => Navigator.of(context).push(
+          MaterialPageRoute(
+            builder: (_) => VoiceEnhanceScreen(
+              coins: coins,
+              library: library,
+            ),
           ),
         ),
       ),

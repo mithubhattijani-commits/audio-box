@@ -2,7 +2,7 @@ name: audio_box
 description: "Magic Box From Jaani — text-to-speech studio by Nigraan TV. Type text, get audio (Gemini + Edge voices), earn coins by watching Unity rewarded ads."
 publish_to: 'none'
 
-version: 1.0.15+16
+version: 1.0.16+17
 
 environment:
   sdk: ^3.13.7
@@ -69,6 +69,11 @@ dependencies:
   # Noto Naskh Arabic — downloaded at runtime via google_fonts
   # (OFL fonts), never bundled, so the APK stays small.
   google_fonts: ^6.3.1
+  # DeepFilterNet 3 voice enhance (v1.0.16): on-device AI denoise
+  # (MIT/Apache-2.0) — the same onnxruntime Jaani Studio ships.
+  # Models are the streaming graphs (8.6 MB) downloaded once on
+  # first use, never bundled.
+  onnxruntime: ^1.4.1
 
 dev_dependencies:
   flutter_test:

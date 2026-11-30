@@ -30,6 +30,10 @@ class AppStrings {
       'en': 'Audio Trimmer + Joiner',
       'ur': 'آڈیو ٹرمر + جوائنر',
     },
+    'voice_enhance': {
+      'en': 'Voice Enhance (AI)',
+      'ur': 'آواز بہتر کریں (اے آئی)',
+    },
     'video_caption_maker': {
       'en': 'Video Caption Maker (AI)',
       'ur': 'ویڈیو کیپشن میکر (اے آئی)',
