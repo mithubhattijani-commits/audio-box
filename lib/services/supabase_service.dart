@@ -248,6 +248,29 @@ class SupabaseService {
     return null;
   }
 
+  /// Claim qualified referral rewards (v1.0.14 Share & Earn).
+  /// Calls the `audiobox_claim_referral_rewards` RPC, which
+  /// atomically flips qualified+unclaimed events to claimed and
+  /// writes +100 ledger rows per event. Returns the `{ok, coins,
+  /// count}` map, or null when the RPC is missing / unreachable —
+  /// the caller falls back to a conditional table claim. Fail-soft.
+  static Future<Map<String, dynamic>?> claimReferralRewardsRpc() async {
+    if (!isReady) return null;
+    try {
+      final data = await _guard(
+        () => client.rpc('audiobox_claim_referral_rewards'),
+      );
+      if (data is Map<String, dynamic>) return data;
+      if (data is Map) {
+        return data.map((k, v) => MapEntry(k.toString(), v));
+      }
+      return null;
+    } catch (_) {
+      // RPC missing (SQL not run yet) or offline: caller falls back.
+      return null;
+    }
+  }
+
   /// Spend coins for an audio generation (server-side validation).
   /// Returns true when the server accepted the spend.
   static Future<bool> spendCoins(int amount, {String reason = 'tts_generation'}) async {

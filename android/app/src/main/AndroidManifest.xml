@@ -35,6 +35,30 @@
                 <category android:name="android.intent.category.DEFAULT" />
                 <data android:mimeType="text/plain" />
             </intent-filter>
+            <!-- Share & Earn (v1.0.14): referral deep links. The https
+                 App Link points at the real apps listing page
+                 (nigraantv.xyz/apps/?ref=CODE — there is NO
+                 /apps/audio-box page on the site; autoVerify is set
+                 but /.well-known/assetlinks.json does not cover this
+                 path yet, so until it is published this works as a
+                 plain deep link). The audiobox://ref/CODE scheme is
+                 the always-working fallback. MainActivity.kt serves
+                 both over the audio_box/referral MethodChannel. -->
+            <intent-filter android:autoVerify="true">
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="https" />
+                <data android:host="nigraantv.xyz" />
+                <data android:path="/apps/" />
+            </intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="audiobox" />
+                <data android:host="ref" />
+            </intent-filter>
         </activity>
         <!-- Launcher icon switch (v1.0.13): the "classic" (red speaker)
              icon lives in @mipmap/ic_launcher_classic. The alias is
@@ -58,6 +82,24 @@
                 <action android:name="android.intent.action.SEND" />
                 <category android:name="android.intent.category.DEFAULT" />
                 <data android:mimeType="text/plain" />
+            </intent-filter>
+            <!-- Referral deep links (v1.0.14) — duplicated here so
+                 sharing a link into the app keeps working while the
+                 classic icon is active (same reason as SEND above). -->
+            <intent-filter android:autoVerify="true">
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="https" />
+                <data android:host="nigraantv.xyz" />
+                <data android:path="/apps/" />
+            </intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="audiobox" />
+                <data android:host="ref" />
             </intent-filter>
         </activity-alias>
         <!-- Don't delete the meta-data below.

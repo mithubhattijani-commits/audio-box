@@ -30,6 +30,8 @@ class CoinsService {
   static const String _dailyClaimKey = 'ab_daily_claimed_date';
   static const String _gensDateKey = 'ab_gens_date';
   static const String _gensCountKey = 'ab_gens_count';
+  static const String _lastRewardReasonKey = 'ab_last_reward_reason';
+  static const String _rewardHistoryKey = 'ab_reward_history';
 
   final ValueNotifier<int> balance = ValueNotifier<int>(0);
 
@@ -96,10 +98,46 @@ class CoinsService {
   }
 
   /// Add [amount] coins locally (daily claim / ad reward).
+  /// The [reason] is recorded in the local reward history
+  /// ([lastRewardReason], [rewardHistory]) — referral credits use
+  /// reason 'referral_reward' so the Share & Earn screen can show
+  /// them. No existing cost/price changes: this only records.
   Future<void> add(int amount, {String reason = 'reward'}) async {
     balance.value += amount;
     await _save();
+    try {
+      _prefs ??= await SharedPreferences.getInstance();
+      await _prefs!.setString(_lastRewardReasonKey, reason);
+      final history = rewardHistory;
+      history.insert(0, '$reason:$amount:${DateTime.now().millisecondsSinceEpoch}');
+      await _prefs!.setStringList(
+        _rewardHistoryKey,
+        history.take(20).toList(),
+      );
+    } catch (_) {
+      // History is display-only: a failed write never breaks credit.
+    }
   }
+
+  /// Referral local mirror: credit [coins] with reason
+  /// 'referral_reward', then reconcile to the server balance (the
+  /// RPC wrote real ledger rows). Mirrors Jaani's
+  /// CoinService.creditReferralReward.
+  Future<void> creditReferralReward(int coins) async {
+    await add(coins, reason: 'referral_reward');
+    unawaited(syncFromServer());
+  }
+
+  /// Reason of the most recent local credit (e.g.
+  /// 'referral_reward', 'daily_free', 'ad_reward:…'), or null.
+  String? get lastRewardReason =>
+      _prefs?.getString(_lastRewardReasonKey);
+
+  /// Recent local credits, newest first, as 'reason:amount:epochMs'
+  /// strings (max 20). Display-only; the server ledger is the truth
+  /// once the Edge Functions are deployed.
+  List<String> get rewardHistory =>
+      _prefs?.getStringList(_rewardHistoryKey) ?? const [];
 
   /// True when today's daily coins have NOT been claimed yet.
   bool get canClaimDaily {

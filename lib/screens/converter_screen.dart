@@ -6,12 +6,12 @@ import 'package:flutter/material.dart';
 
 import '../models/audio_item.dart';
 import '../models/tts_voice.dart';
-import '../services/ads_service.dart';
 import '../services/audio_convert_service.dart';
 import '../services/audio_library_service.dart';
 import '../services/mp3_utils.dart';
 import '../services/tts_service.dart';
 import '../widgets/audio_player_bar.dart';
+import '../widgets/bottom_tool_row.dart';
 
 /// Audio Converter (v1.0.10) — white interface per the mockup
 /// (light grey background, white cards, red #E62129 accent, green
@@ -635,68 +635,6 @@ class _ConverterScreenState extends State<ConverterScreen> {
     return chips;
   }
 
-  Widget _toolCard({
-    required String key,
-    required IconData icon,
-    required String title,
-    required String subtitle,
-  }) {
-    final open = _openTool == key;
-    return Card(
-      color: Colors.white,
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(14),
-        side: BorderSide(
-          color: open ? _red : Colors.grey.shade300,
-          width: open ? 2 : 1,
-        ),
-      ),
-      child: InkWell(
-        borderRadius: BorderRadius.circular(14),
-        onTap: () => _onToolTap(key),
-        child: Padding(
-          padding: const EdgeInsets.all(12),
-          child: Row(
-            children: [
-              Container(
-                width: 44,
-                height: 44,
-                decoration: BoxDecoration(
-                  color: const Color(0xFFFDECEC),
-                  borderRadius: BorderRadius.circular(10),
-                ),
-                child: Icon(icon, color: _red),
-              ),
-              const SizedBox(width: 10),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  mainAxisAlignment: MainAxisAlignment.center,
-                  children: [
-                    Text(
-                      title,
-                      style: const TextStyle(
-                        fontWeight: FontWeight.bold,
-                        fontSize: 14,
-                      ),
-                    ),
-                    const SizedBox(height: 2),
-                    Text(
-                      subtitle,
-                      style: const TextStyle(
-                        color: Colors.grey,
-                        fontSize: 12,
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
 
   Widget _toolPanel() {
     final tool = _openTool;
@@ -994,13 +932,61 @@ class _ConverterScreenState extends State<ConverterScreen> {
     );
   }
 
+
+  // ---- Bottom tool row (v1.0.14) ----
+  //
+  // The 8 "More tools" cards are now 6 items in the fixed 76 px row
+  // (Trim / Speed / Volume / Video / Tags / Fade). History and Batch
+  // were scroll-shortcuts, not panels — they stay as sections in the
+  // scroll and are dropped from the tool list. The panel opens in the
+  // fixed slot above the row (keyboard-aware height); tap again
+  // closes it. Same _onToolTap toggle + _toolPanel() as before.
+
+  static const List<(String, IconData, String)> _rowTools = [
+    ('trim', Icons.content_cut, 'Trim'),
+    ('speed', Icons.speed, 'Speed'),
+    ('volume', Icons.volume_up, 'Volume'),
+    ('video', Icons.play_arrow, 'Video'),
+    ('tags', Icons.edit, 'Tags'),
+    ('fade', Icons.show_chart, 'Fade'),
+  ];
+
+  Widget _converterToolRow() {
+    return BottomToolRow(
+      selectedIndex: _openTool == null
+          ? null
+          : _rowTools.indexWhere((t) => t.$1 == _openTool),
+      items: [
+        for (final (key, icon, label) in _rowTools)
+          BottomToolItem(
+            icon: icon,
+            label: label,
+            onTap: () => _onToolTap(key),
+          ),
+      ],
+    );
+  }
+
+  String get _openToolTitle => switch (_openTool) {
+        'trim' => 'Trim audio',
+        'speed' => 'Speed 0.5–2×',
+        'volume' => 'Volume boost',
+        'video' => 'Video se audio',
+        'tags' => 'File tags',
+        'fade' => 'Fade in / out',
+        _ => '',
+      };
+
   @override
   Widget build(BuildContext context) {
     final first = _queue.isEmpty ? null : _queue.first;
     final isRegen = _mode == 'regen';
     return Scaffold(
       appBar: AppBar(title: const Text('Audio Converter')),
-      body: SingleChildScrollView(
+      body: Column(
+        children: [
+          Expanded(
+            child: SingleChildScrollView(
         padding: const EdgeInsets.all(16),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -1419,74 +1405,6 @@ class _ConverterScreenState extends State<ConverterScreen> {
                 textAlign: TextAlign.center,
               ),
             ),
-            // More tools.
-            _sectionTitle('More tools'),
-            const Text(
-              'Ye sab aik hi Audio Converter mein — alag tool kholne ki '
-              'zaroorat nahi.',
-              style: TextStyle(color: Colors.grey),
-            ),
-            const SizedBox(height: 10),
-            GridView.count(
-              crossAxisCount: 2,
-              shrinkWrap: true,
-              physics: const NeverScrollableScrollPhysics(),
-              mainAxisSpacing: 10,
-              crossAxisSpacing: 10,
-              childAspectRatio: 2.1,
-              children: [
-                _toolCard(
-                  key: 'trim',
-                  icon: Icons.content_cut,
-                  title: 'Trim audio',
-                  subtitle: 'Start / end set karein',
-                ),
-                _toolCard(
-                  key: 'speed',
-                  icon: Icons.speed,
-                  title: 'Speed 0.5–2×',
-                  subtitle: 'Tez ya slow karein',
-                ),
-                _toolCard(
-                  key: 'volume',
-                  icon: Icons.volume_up,
-                  title: 'Volume boost',
-                  subtitle: 'Halki awaz tez karein',
-                ),
-                _toolCard(
-                  key: 'video',
-                  icon: Icons.play_arrow,
-                  title: 'Video se audio',
-                  subtitle: 'MP4 se MP3 nikal lein',
-                ),
-                _toolCard(
-                  key: 'tags',
-                  icon: Icons.edit,
-                  title: 'File tags',
-                  subtitle: 'Title / artist likhein',
-                ),
-                _toolCard(
-                  key: 'history',
-                  icon: Icons.history,
-                  title: 'History',
-                  subtitle: 'Dobara download karein',
-                ),
-                _toolCard(
-                  key: 'batch',
-                  icon: Icons.grid_view,
-                  title: 'Batch queue',
-                  subtitle: 'Kai files aik saath',
-                ),
-                _toolCard(
-                  key: 'fade',
-                  icon: Icons.show_chart,
-                  title: 'Fade in / out',
-                  subtitle: 'Awaz halki se aaye',
-                ),
-              ],
-            ),
-            const SizedBox(height: 10),
-            _toolPanel(),
             const SizedBox(height: 16),
             const Text(
               'Kul 14 cheezein — 6 manual options + 8 extra tools.',
@@ -1502,9 +1420,43 @@ class _ConverterScreenState extends State<ConverterScreen> {
             ),
             const SizedBox(height: 8),
           ],
-        ),
+            ),
+          ),
+          ),
+          // Tool panel slot (v1.0.14): fixed keyboard-aware height
+          // above the tool row; the panel scrolls internally.
+          if (_openTool != null)
+            SizedBox(
+              height: lowerZoneHeight(context),
+              child: Container(
+                decoration: BoxDecoration(
+                  color: Theme.of(context).cardColor,
+                  border: Border(
+                    top: BorderSide(color: Colors.grey.shade300),
+                  ),
+                ),
+                child: Column(
+                  children: [
+                    BottomToolPanelHeader(
+                      title: _openToolTitle,
+                      onClose: () => setState(() => _openTool = null),
+                    ),
+                    Expanded(
+                      child: SingleChildScrollView(
+                        padding:
+                            const EdgeInsets.fromLTRB(16, 0, 16, 12),
+                        child: _toolPanel(),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+        ],
       ),
-      bottomNavigationBar: const UnityBannerAdWidget(zone: 'converter'),
+      // Fixed tool row replaces the Unity banner as
+      // bottomNavigationBar (banner stays on Home only).
+      bottomNavigationBar: _converterToolRow(),
     );
   }
 }

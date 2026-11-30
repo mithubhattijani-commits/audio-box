@@ -6,8 +6,11 @@ import '../config.dart';
 import '../l10n/strings.dart';
 import '../services/ads_service.dart';
 import '../services/coins_service.dart';
+import '../services/on_device_transcription_service.dart';
+import '../services/referral_service.dart';
 import '../services/remote_config_service.dart';
 import '../services/supabase_service.dart';
+import 'share_earn_screen.dart';
 
 /// Coins: balance, daily free claim, and the rewarded-video options.
 ///
@@ -54,6 +57,10 @@ class _CoinsScreenState extends State<CoinsScreen> {
         return;
       }
       await widget.coins.add(option.coins, reason: 'ad_reward:${option.id}');
+      // First-ad hook (v1.0.14 Share & Earn): the referred user's
+      // event qualifies once they are logged in AND watched their
+      // first ad — this is the call site that records it.
+      unawaited(ReferralService.instance.noteAdWatched());
       // Server ledger (best-effort until functions are deployed).
       unawaited(SupabaseService.claimAdReward());
       setState(() {
@@ -173,10 +180,169 @@ class _CoinsScreenState extends State<CoinsScreen> {
                 ),
               ),
             const SizedBox(height: 16),
+            // Share & Earn (v1.0.14): invite friends, earn 100 coins
+            // per friend who logs in and watches their first ad.
+            Card(
+              child: ListTile(
+                leading: const Icon(Icons.group_add, color: Colors.teal),
+                title: const Text('Invite / Share & Earn'),
+                subtitle: const Text(
+                  'Share your link — 100 coins per friend who joins.',
+                ),
+                trailing: const Icon(Icons.chevron_right),
+                onTap: () => Navigator.of(context).push(
+                  MaterialPageRoute(
+                    builder: (_) => const ShareEarnScreen(),
+                  ),
+                ),
+              ),
+            ),
+            const SizedBox(height: 16),
+            // AI Engines (v1.0.14): on-device engines with manual
+            // download. The Whisper model (~74 MB) downloads once
+            // and then transcribes free, offline, 0 coins per use.
+            const _EnginesSection(),
+            const SizedBox(height: 16),
             const Text(
               'Coins buy audio generation in this app (50 coins ≈ 1 minute). Coins are never cash and can never be withdrawn.',
               style: TextStyle(color: Colors.grey, fontSize: 12),
             ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// AI Engines section (v1.0.14): on-device engines with manual
+/// download. Today there is one engine — Whisper tiny for free
+/// offline transcription. The model (~74 MB) downloads once; after
+/// that the Caption Generator / Video Maker can transcribe free,
+/// offline, 0 coins per use. The server path keeps its exact
+/// current pricing (50 coins/min).
+class _EnginesSection extends StatefulWidget {
+  const _EnginesSection();
+
+  @override
+  State<_EnginesSection> createState() => _EnginesSectionState();
+}
+
+class _EnginesSectionState extends State<_EnginesSection> {
+  bool _ready = false;
+  bool _downloading = false;
+  double _progress = 0;
+  int? _bytes;
+  bool _checked = false;
+
+  @override
+  void initState() {
+    super.initState();
+    unawaited(_check());
+  }
+
+  Future<void> _check() async {
+    final ready = await OnDeviceTranscriptionService.whisperModelReady();
+    final bytes = await OnDeviceTranscriptionService.modelBytesOnDisk();
+    if (!mounted) return;
+    setState(() {
+      _ready = ready;
+      _bytes = bytes;
+      _checked = true;
+    });
+  }
+
+  Future<void> _download() async {
+    if (_downloading) return;
+    setState(() {
+      _downloading = true;
+      _progress = 0;
+    });
+    try {
+      await OnDeviceTranscriptionService.ensureWhisperModel(
+        onProgress: (p) {
+          if (mounted) setState(() => _progress = p);
+        },
+      );
+    } finally {
+      if (mounted) setState(() => _downloading = false);
+      await _check();
+    }
+  }
+
+  String get _sizeLabel {
+    final b = _bytes;
+    if (b == null) return '~74 MB';
+    return '${(b / (1024 * 1024)).toStringAsFixed(1)} MB';
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Card(
+      child: Padding(
+        padding: const EdgeInsets.all(16),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            const Text(
+              'AI Engines',
+              style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
+            ),
+            const SizedBox(height: 4),
+            const Text(
+              'On-device AI — downloads once, then works offline.',
+              style: TextStyle(color: Colors.grey, fontSize: 13),
+            ),
+            const SizedBox(height: 12),
+            Row(
+              children: [
+                const Icon(Icons.hearing, color: Colors.teal),
+                const SizedBox(width: 12),
+                const Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        'Whisper — on-device captions',
+                        style: TextStyle(fontWeight: FontWeight.w600),
+                      ),
+                      Text(
+                        'Free, offline, 0 coins per use',
+                        style: TextStyle(color: Colors.grey, fontSize: 13),
+                      ),
+                    ],
+                  ),
+                ),
+                if (!_checked)
+                  const SizedBox(
+                    width: 20,
+                    height: 20,
+                    child: CircularProgressIndicator(strokeWidth: 2),
+                  )
+                else if (_ready)
+                  Chip(
+                    label: Text('Ready • $_sizeLabel'),
+                    backgroundColor: Colors.green.shade50,
+                  )
+                else
+                  FilledButton(
+                    onPressed: _downloading ? null : _download,
+                    child: Text(
+                      _downloading
+                          ? '${(_progress * 100).round()}%'
+                          : 'Download • $_sizeLabel',
+                    ),
+                  ),
+              ],
+            ),
+            if (_downloading) ...[
+              const SizedBox(height: 12),
+              LinearProgressIndicator(value: _progress),
+              const SizedBox(height: 4),
+              const Text(
+                'Downloading the Whisper model — one time only.',
+                style: TextStyle(color: Colors.grey, fontSize: 12),
+              ),
+            ],
           ],
         ),
       ),

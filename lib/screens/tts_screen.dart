@@ -15,6 +15,7 @@ import '../services/audio_download_service.dart';
 import '../services/audio_library_service.dart';
 import '../services/coins_service.dart';
 import '../services/mp3_utils.dart';
+import '../services/referral_service.dart';
 import '../services/remote_config_service.dart';
 import '../services/shared_text_service.dart';
 import '../services/tts_history_service.dart';
@@ -22,6 +23,7 @@ import '../services/tts_processing.dart';
 import '../services/tts_service.dart';
 import '../services/wav_utils.dart';
 import '../widgets/audio_player_bar.dart';
+import '../widgets/bottom_tool_row.dart';
 
 /// TTS Studio (v1.0.10, white interface per the approved mockup):
 /// type text, pick a voice, generate audio.
@@ -136,6 +138,9 @@ class _TtsScreenState extends State<TtsScreen>
   final TtsHistoryService _history = TtsHistoryService();
 
   TtsVoice _voice = TtsVoice.byId('aoede');
+  // v1.0.14 — bottom tool row: open panel key ('text' | 'voice' |
+  // 'tone' | 'speed' | 'music' | 'history'), null = no panel open.
+  String? _openPanel;
 
   /// 'auto' | 'ur' | 'en'. Auto detects from the text (Urdu script →
   /// Urdu, else English) and shows the detected language.
@@ -389,6 +394,8 @@ class _TtsScreenState extends State<TtsScreen>
     if (!loaded) return _MusicUnlock.allowedNoAd; // No fill — fail-soft.
     final result = await UnityAdsService.showRewardedAd();
     if (result == UnityAdResult.completed) {
+      // First-ad hook (v1.0.14 Share & Earn).
+      unawaited(ReferralService.instance.noteAdWatched());
       return _MusicUnlock.allowedWithAd;
     }
     if (result == UnityAdResult.skipped) return _MusicUnlock.skipped;
@@ -879,6 +886,263 @@ class _TtsScreenState extends State<TtsScreen>
     );
   }
 
+
+  // ---- Bottom tool row (v1.0.14) ----
+  //
+  // Fixed 76 px row (Text / Voice / Tone / Speed / Music / History)
+  // + panel slot above it. Tap opens the panel, tap again closes
+  // it. Panels reuse the same controls as the scrolled sections
+  // (same setters, same state) so the row is a second way in, not
+  // a second copy of the logic.
+
+  static const List<String> _panelKeys = [
+    'text',
+    'voice',
+    'tone',
+    'speed',
+    'music',
+    'history',
+  ];
+
+  Widget _bottomToolRow() {
+    void toggle(String key) => setState(
+          () => _openPanel = _openPanel == key ? null : key,
+        );
+    const icons = <String, IconData>{
+      'text': Icons.text_fields,
+      'voice': Icons.mic,
+      'tone': Icons.tune,
+      'speed': Icons.speed,
+      'music': Icons.music_note,
+      'history': Icons.history,
+    };
+    const labels = <String, String>{
+      'text': 'Text',
+      'voice': 'Voice',
+      'tone': 'Tone',
+      'speed': 'Speed',
+      'music': 'Music',
+      'history': 'History',
+    };
+    return BottomToolRow(
+      selectedIndex:
+          _openPanel == null ? null : _panelKeys.indexOf(_openPanel!),
+      items: [
+        for (final key in _panelKeys)
+          BottomToolItem(
+            icon: icons[key]!,
+            label: labels[key]!,
+            onTap: () => toggle(key),
+          ),
+      ],
+    );
+  }
+
+  Widget _toolPanel(String toneLine, List<TtsHistoryEntry> historyEntries) {
+    final key = _openPanel;
+    if (key == null) return const SizedBox.shrink();
+    final title = switch (key) {
+      'text' => 'Text',
+      'voice' => 'Voice',
+      'tone' => 'Tone',
+      'speed' => 'Speed',
+      'music' => 'Background music',
+      'history' => 'History',
+      _ => '',
+    };
+    return Container(
+      decoration: BoxDecoration(
+        color: Theme.of(context).cardColor,
+        border: Border(top: BorderSide(color: Colors.grey.shade300)),
+      ),
+      child: Column(
+        children: [
+          BottomToolPanelHeader(
+            title: title,
+            onClose: () => setState(() => _openPanel = null),
+          ),
+          Expanded(
+            child: SingleChildScrollView(
+              padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
+              child: _panelBody(key, toneLine, historyEntries),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _panelBody(
+    String key,
+    String toneLine,
+    List<TtsHistoryEntry> historyEntries,
+  ) {
+    switch (key) {
+      case 'text':
+        final text = _textController.text;
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              '${text.length} chars'
+              ' • ≈ $_estimatedCost coins',
+              style: const TextStyle(fontWeight: FontWeight.w600),
+            ),
+            const SizedBox(height: 8),
+            Wrap(
+              spacing: 8,
+              runSpacing: 8,
+              children: [
+                _choiceChip(
+                  label: 'Clear text',
+                  selected: false,
+                  onTap: () => setState(() => _textController.clear()),
+                ),
+                _choiceChip(
+                  label: 'News sample',
+                  selected: false,
+                  onTap: () => _fillSample(_newsSample),
+                ),
+                _choiceChip(
+                  label: 'Story sample',
+                  selected: false,
+                  onTap: () => _fillSample(_storySample),
+                ),
+                _choiceChip(
+                  label: 'Ad sample',
+                  selected: false,
+                  onTap: () => _fillSample(_adSample),
+                ),
+                _choiceChip(
+                  label: 'Import .txt',
+                  selected: false,
+                  onTap: _importTxt,
+                ),
+              ],
+            ),
+          ],
+        );
+      case 'voice':
+        return _voiceGrid(TtsVoice.all);
+      case 'tone':
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Wrap(
+              spacing: 8,
+              children: _tonePresets.map((preset) {
+                return _choiceChip(
+                  label: preset.name,
+                  selected: _tone == preset.name,
+                  onTap: _isEdgeVoice ? () {} : () => _applyTone(preset),
+                );
+              }).toList(),
+            ),
+            const SizedBox(height: 8),
+            Text(
+              toneLine,
+              style: const TextStyle(color: Colors.grey, fontSize: 13),
+            ),
+          ],
+        );
+      case 'speed':
+        return Column(
+          children: [
+            Row(
+              children: [
+                Expanded(
+                  child: Slider(
+                    value: _speed,
+                    min: 0.5,
+                    max: 2.0,
+                    divisions: 15,
+                    label: '${_speed.toStringAsFixed(2)}x',
+                    onChanged: _isEdgeVoice ? null : _setSpeed,
+                  ),
+                ),
+                Text(
+                  '${_speed.toStringAsFixed(2)}x',
+                  style: const TextStyle(fontWeight: FontWeight.w700),
+                ),
+              ],
+            ),
+            Wrap(
+              spacing: 8,
+              children: _speedChips.map((chip) {
+                return _choiceChip(
+                  label: '${chip}x',
+                  selected: (_speed - chip).abs() < 0.001,
+                  onTap: _isEdgeVoice ? () {} : () => _setSpeed(chip),
+                );
+              }).toList(),
+            ),
+          ],
+        );
+      case 'music':
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            SegmentedButton<bool>(
+              segments: const [
+                ButtonSegment(value: false, label: Text('Off')),
+                ButtonSegment(value: true, label: Text('Soft music')),
+              ],
+              selected: {_musicOn},
+              onSelectionChanged: (s) =>
+                  setState(() => _musicOn = s.first),
+            ),
+            if (_musicOn) ...[
+              const SizedBox(height: 4),
+              const Text(
+                'Soft music: 1 ad unlocks the mix for this audio. '
+                'No ad available = mix still runs.',
+                style: TextStyle(color: Colors.grey, fontSize: 13),
+              ),
+            ],
+          ],
+        );
+      case 'history':
+        if (historyEntries.isEmpty) {
+          return const Text(
+            'No history yet — generated audio appears here.',
+            style: TextStyle(color: Colors.grey),
+          );
+        }
+        return Column(
+          children: [
+            for (final entry in historyEntries.take(10))
+              ListTile(
+                leading: IconButton(
+                  icon: Icon(
+                    _historyPlayingId == entry.id
+                        ? Icons.pause_circle_filled
+                        : Icons.play_circle_filled,
+                    size: 32,
+                    color: _red,
+                  ),
+                  onPressed: () => _toggleHistoryPlay(entry),
+                ),
+                title: Text(
+                  entry.title,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                ),
+                subtitle: Text(
+                  '${entry.coinsSpent} coins • ${_dateLabel(entry.createdAtMs)}',
+                  style: const TextStyle(fontSize: 12),
+                ),
+                trailing: IconButton(
+                  icon: const Icon(Icons.download, size: 20),
+                  onPressed: () => _downloadHistory(entry),
+                ),
+              ),
+          ],
+        );
+      default:
+        return const SizedBox.shrink();
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final text = _textController.text;
@@ -905,7 +1169,10 @@ class _TtsScreenState extends State<TtsScreen>
 
     return Scaffold(
       appBar: AppBar(title: const Text('TTS Studio')),
-      body: SingleChildScrollView(
+      body: Column(
+        children: [
+          Expanded(
+            child: SingleChildScrollView(
         padding: const EdgeInsets.all(16),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -1435,8 +1702,19 @@ class _TtsScreenState extends State<TtsScreen>
             ],
             const SizedBox(height: 8),
           ],
-        ),
+            ),
+          ),
+          ),
+          // Panel slot (v1.0.14): fixed keyboard-aware height above
+          // the tool row; the panel scrolls internally.
+          if (_openPanel != null)
+            SizedBox(
+              height: lowerZoneHeight(context),
+              child: _toolPanel(toneLine, historyEntries),
+            ),
+        ],
       ),
+      bottomNavigationBar: _bottomToolRow(),
     );
   }
 }

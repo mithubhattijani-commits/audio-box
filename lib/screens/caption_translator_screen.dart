@@ -221,6 +221,7 @@ class _CaptionTranslatorScreenState extends State<CaptionTranslatorScreen> {
         start: seg.start,
         end: seg.end,
         text: edited,
+        words: seg.words,
       );
     });
   }
@@ -446,6 +447,20 @@ class _CaptionTranslatorScreenState extends State<CaptionTranslatorScreen> {
                 ],
               ),
               const SizedBox(height: 8),
+              // Back-flow (v1.0.14, Jaani pattern): when this screen
+              // was opened from the Generator / Maker, send the
+              // translated lines back so they land as the dual-language
+              // second line on the original segments.
+              if (widget.segments != null) ...[
+                FilledButton.icon(
+                  onPressed: () => Navigator.of(context).pop(_translated),
+                  icon: const Icon(Icons.check),
+                  label: const Text(
+                    'Apply as dual-language in the caption editor',
+                  ),
+                ),
+                const SizedBox(height: 8),
+              ],
               for (var i = 0; i < _translated.length; i++)
                 Card(
                   child: ListTile(
