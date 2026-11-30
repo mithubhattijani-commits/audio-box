@@ -191,6 +191,23 @@ class AudioConvertService {
   static const int maxHistoryEntries = 50;
   static const int maxInputBytes = 100 * 1024 * 1024;
 
+  /// Coins per started minute of audio for a convert-file run
+  /// (v1.0.15): ffmpeg transcode, no AI — the cheapest per-minute
+  /// tier. Re-generate mode is priced separately at the TTS rate
+  /// (the Converter screen charges it — re-generation re-syntheses
+  /// speech via the proxy). Video-to-audio uses this same rate.
+  static const int coinsPerMinute = 10;
+
+  /// Coins for a conversion of [seconds] of audio: [coinsPerMinute]
+  /// per started minute, min 10, cap 100 (10 minutes).
+  static int costForDurationSec(double? seconds) {
+    if (seconds == null || seconds <= 0) return coinsPerMinute;
+    var minutes = (seconds / 60).ceil();
+    if (minutes < 1) minutes = 1;
+    if (minutes > 10) minutes = 10;
+    return minutes * coinsPerMinute;
+  }
+
   /// Directory converted files are saved in (app documents dir).
   static Future<Directory> convertedDir() async {
     final dir = await getApplicationDocumentsDirectory();

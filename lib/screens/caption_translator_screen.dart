@@ -14,7 +14,7 @@ import '../services/translation_service.dart';
 import '../widgets/caption_style_picker.dart';
 import '../widgets/help_whatsapp_button.dart';
 
-/// Caption Translator (v1.0.8, free) — Urdu↔English, fully on-device
+/// Caption Translator (v1.0.8) — Urdu↔English, fully on-device
 /// with ML Kit. No server, no paid API, no keys.
 ///
 /// Entry points (route/entry name: `CaptionTranslatorScreen`):

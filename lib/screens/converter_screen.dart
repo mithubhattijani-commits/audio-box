@@ -8,6 +8,7 @@ import '../models/audio_item.dart';
 import '../models/tts_voice.dart';
 import '../services/audio_convert_service.dart';
 import '../services/audio_library_service.dart';
+import '../services/coins_service.dart';
 import '../services/mp3_utils.dart';
 import '../services/tts_service.dart';
 import '../widgets/audio_player_bar.dart';
@@ -41,11 +42,23 @@ import '../widgets/bottom_tool_row.dart';
 ///   anyway. That unlock ad IS the ad for that use — files from an
 ///   unlocked run download with NO second ad.
 /// - Single-file Convert needs no unlock — only its download ad.
-/// - Conversion itself is free; no coins are involved anywhere here.
+///
+/// COINS (v1.0.15): every conversion run costs coins, priced by the
+/// work — Convert file and video-to-audio: 10 coins per started
+/// minute of audio (min 10, cap 100); Re-generate voice: the TTS
+/// rate, 50 coins per ~1-minute chunk (the same rate as TTS Studio).
+/// Charged per file BEFORE it runs and refunded in full when that
+/// file fails. The ad gates above stay exactly as they are — same as
+/// TTS Studio: coins pay for the work, the ad pays for delivery.
 class ConverterScreen extends StatefulWidget {
   final AudioLibraryService library;
+  final CoinsService coins;
 
-  const ConverterScreen({super.key, required this.library});
+  const ConverterScreen({
+    super.key,
+    required this.library,
+    required this.coins,
+  });
 
   @override
   State<ConverterScreen> createState() => _ConverterScreenState();
@@ -163,6 +176,27 @@ class _ConverterScreenState extends State<ConverterScreen> {
 
   double get _trimDuration =>
       _queue.isEmpty ? 0 : (_queue.first.durationSec ?? 0);
+
+  /// Total coin cost of the whole queue (shown on the Convert
+  /// button): convert mode prices each file by its duration,
+  /// re-generate mode prices each library item's text by chunks.
+  int get _totalCost {
+    var total = 0;
+    for (final entry in _queue) {
+      if (_mode == 'regen') {
+        final item = entry.libraryItem;
+        if (item == null || item.text.trim().isEmpty) continue;
+        final voice = TtsVoice.byId(_voiceId);
+        total += TtsService.chunkText(item.text, voice).length *
+            widget.coins.coinsPerMinute;
+      } else {
+        total += AudioConvertService.costForDurationSec(
+          entry.durationSec,
+        );
+      }
+    }
+    return total;
+  }
 
   /// Keep the trim range inside the first queued file's duration.
   /// Called inside setState — plain assignments only.
@@ -412,6 +446,51 @@ class _ConverterScreenState extends State<ConverterScreen> {
           entry.progress = 0;
           entry.error = null;
         });
+        // Coins (v1.0.15): charge this file BEFORE it runs; refund
+        // in full when it fails. Declared before the try so the
+        // catch can refund them (try-local variables are not
+        // visible in the catch).
+        final int entryCost;
+        if (_mode == 'regen') {
+          final item = entry.libraryItem;
+          final voice = TtsVoice.byId(_voiceId);
+          entryCost = (item == null || item.text.trim().isEmpty)
+              ? 0
+              : TtsService.chunkText(item.text, voice).length *
+                  widget.coins.coinsPerMinute;
+        } else {
+          entryCost = AudioConvertService.costForDurationSec(
+            entry.durationSec,
+          );
+        }
+        var entrySpent = false;
+        if (entryCost > 0 && !widget.coins.canAfford(entryCost)) {
+          if (!mounted) return;
+          setState(() {
+            entry.status = 'failed';
+            entry.error =
+                'Not enough coins — open the Coins tab to earn more.';
+          });
+          failed++;
+          continue;
+        }
+        if (entryCost > 0) {
+          entrySpent = await widget.coins.spend(
+            entryCost,
+            reason:
+                _mode == 'regen' ? 'audio_convert_regen' : 'audio_convert',
+          );
+          if (!entrySpent) {
+            if (!mounted) return;
+            setState(() {
+              entry.status = 'failed';
+              entry.error =
+                  'Not enough coins — open the Coins tab to earn more.';
+            });
+            failed++;
+            continue;
+          }
+        }
         try {
           final options = _currentOptions();
           final ConvertedFile out;
@@ -440,6 +519,14 @@ class _ConverterScreenState extends State<ConverterScreen> {
           });
           done++;
         } catch (e) {
+          if (entrySpent) {
+            await widget.coins.add(
+              entryCost,
+              reason: _mode == 'regen'
+                  ? 'audio_convert_regen_refund'
+                  : 'audio_convert_refund',
+            );
+          }
           if (!mounted) return;
           setState(() {
             entry.status = 'failed';
@@ -481,6 +568,7 @@ class _ConverterScreenState extends State<ConverterScreen> {
       _videoProgress = 0;
       _message = null;
     });
+    var spentCost = 0;
     try {
       final ok = await AudioConvertService.playUnlockAd(context);
       if (!mounted) return;
@@ -494,6 +582,36 @@ class _ConverterScreenState extends State<ConverterScreen> {
         return;
       }
       final video = File(picked.path!);
+      // Coins (v1.0.15): 10 per started minute of video, charged
+      // before the extraction and refunded in full on failure.
+      final videoCost = AudioConvertService.costForDurationSec(
+        await AudioConvertService.probeDurationSec(video),
+      );
+      if (!widget.coins.canAfford(videoCost)) {
+        setState(() {
+          _message =
+              'Not enough coins — open the Coins tab to earn more.';
+          _messageIsError = true;
+          _busy = false;
+          _videoProgress = null;
+        });
+        return;
+      }
+      final videoSpent = await widget.coins.spend(
+        videoCost,
+        reason: 'audio_convert',
+      );
+      if (!videoSpent) {
+        setState(() {
+          _message =
+              'Not enough coins — open the Coins tab to earn more.';
+          _messageIsError = true;
+          _busy = false;
+          _videoProgress = null;
+        });
+        return;
+      }
+      spentCost = videoCost;
       final result =
           await AudioConvertService.extractAudioFromVideo(
         video: video,
@@ -513,6 +631,12 @@ class _ConverterScreenState extends State<ConverterScreen> {
         _messageIsError = false;
       });
     } catch (e) {
+      if (spentCost > 0) {
+        await widget.coins.add(
+          spentCost,
+          reason: 'audio_convert_refund',
+        );
+      }
       if (mounted) {
         setState(() {
           _message = 'Video se audio nahi nikla: $e';
@@ -797,7 +921,8 @@ class _ConverterScreenState extends State<ConverterScreen> {
           const SizedBox(height: 8),
           const Text(
             'Video se audio nikalne se pehle 1 rewarded ad dikhega — '
-            'skip ki to extract nahi hoga, ad na mile to bhi chalega.',
+            'skip ki to extract nahi hoga, ad na mile to bhi chalega. '
+            'Extraction costs 10 coins per minute of video.',
             style: TextStyle(color: Colors.grey, fontSize: 12),
           ),
         ],
@@ -1300,7 +1425,7 @@ class _ConverterScreenState extends State<ConverterScreen> {
               label: Text(
                 _converting
                     ? 'Converting…'
-                    : 'Convert — ${_queue.length} file${_queue.length == 1 ? '' : 's'}',
+                    : 'Convert — ${_queue.length} file${_queue.length == 1 ? '' : 's'} ($_totalCost coins)',
                 style: const TextStyle(fontSize: 17),
               ),
               style: ElevatedButton.styleFrom(

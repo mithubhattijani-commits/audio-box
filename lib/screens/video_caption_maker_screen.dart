@@ -42,15 +42,19 @@ import 'captions_history_screen.dart';
 /// burned in (on-device ffmpeg, 720p/1080p).
 ///
 /// COINS + SRT/ASS/VTT/TXT AD GATE: exactly the same as the AI
-/// Caption Generator — 50 coins per minute (rounded up, min 50)
-/// charged BEFORE transcribing (refunded in full if transcription
-/// fails), and the caption-file save goes through
+/// Caption Generator — Server 50 coins per minute (rounded up, min
+/// 50), On-device Whisper 25 coins flat (v1.0.15) — charged BEFORE
+/// transcribing (refunded in full if transcription fails), and the
+/// caption-file save goes through
 /// AudioDownloadService.downloadBytesWithAds with the remote-config
 /// downloadAdsRequired count (default 2, both fully watched).
-/// VIDEO EXPORT AD: ONE rewarded ad, shown BEFORE the burn-in runs
-/// (ad-unlock, fail-soft — skipped = no export, unavailable = the
-/// export runs anyway); that same ad covers the download, no second
-/// ad for the same file.
+/// VIDEO EXPORT AD + COINS: ONE rewarded ad, shown BEFORE the
+/// burn-in runs (ad-unlock, fail-soft — skipped = no export,
+/// unavailable = the export runs anyway); that same ad covers the
+/// download, no second ad for the same file. The burn-in ALSO costs
+/// 25 coins per started minute of video (v1.0.15, min 25, cap 250),
+/// charged after the ad unlock and refunded in full on failure or
+/// cancel.
 ///
 /// WORD TIMING: the proxy returns real Whisper word timings, so the
 /// karaoke / pop / typewriter styles highlight the word actually
@@ -86,8 +90,8 @@ class _VideoCaptionMakerScreenState extends State<VideoCaptionMakerScreen> {
   bool _playerReady = false;
   String _lang = 'ur';
   // v1.0.14 — transcription engine: 'server' (50 coins/min, the
-  // default for long files) or 'ondevice' (free, offline, Whisper
-  // tiny downloads ~74 MB once). Server pricing is unchanged.
+  // default for long files) or 'ondevice' (25 coins flat, offline,
+  // Whisper tiny downloads ~74 MB once). Server pricing is unchanged.
   String _engine = 'server';
   double? _modelDownloadProgress;
   bool _busy = false;
@@ -125,7 +129,7 @@ class _VideoCaptionMakerScreenState extends State<VideoCaptionMakerScreen> {
       _playerReady ? _controller?.value.duration : null;
 
   int get _cost => _engine == 'ondevice'
-      ? 0
+      ? OnDeviceTranscriptionService.transcriptionCostCoins
       : CaptionService.costForDuration(
           _duration, widget.coins.coinsPerMinute);
 
@@ -640,10 +644,12 @@ class _VideoCaptionMakerScreenState extends State<VideoCaptionMakerScreen> {
     try {
       final TranscriptionResult result;
       if (_engine == 'ondevice') {
-        // Free on-device path: no coins are charged, no refund
-        // logic — the Whisper model downloads once (~74 MB).
+        // On-device path (v1.0.15): 25 coins flat, charged before
+        // the work and refunded in full on failure — the Whisper
+        // model itself downloads once (~74 MB) for free.
         final segments =
-            await OnDeviceTranscriptionService.transcribe(
+            await OnDeviceTranscriptionService.transcribeCharged(
+          coins: widget.coins,
           file: file,
           lang: _lang,
           onModelDownloadProgress: (p) {
@@ -788,9 +794,13 @@ class _VideoCaptionMakerScreenState extends State<VideoCaptionMakerScreen> {
   /// Skipped ad = no export + a short message. No ad available =
   /// fail-soft, the export runs anyway. The same ad covers the
   /// download — no second ad is shown for this file.
+  /// COINS (v1.0.15): the burn-in also costs 25 coins per started
+  /// minute of video (min 25, cap 250) — charged after the ad unlock
+  /// and refunded in full when the export fails or is cancelled.
   Future<void> _exportVideo() async {
     final file = _file;
     if (file == null || _segments.isEmpty || _exporting) return;
+    final locale = Localizations.localeOf(context);
     setState(() {
       _exporting = true;
       _exportProgress = 0;
@@ -805,6 +815,24 @@ class _VideoCaptionMakerScreenState extends State<VideoCaptionMakerScreen> {
       });
       return;
     }
+    final burnInCost = VideoExportService.costForDuration(_duration);
+    if (!widget.coins.canAfford(burnInCost)) {
+      setState(() {
+        _exporting = false;
+        _message = AppStrings.tr('not_enough_coins', locale);
+      });
+      return;
+    }
+    final spent =
+        await widget.coins.spend(burnInCost, reason: 'caption_burn_in');
+    if (!mounted) return;
+    if (!spent) {
+      setState(() {
+        _exporting = false;
+        _message = AppStrings.tr('not_enough_coins', locale);
+      });
+      return;
+    }
     final result = await VideoExportService.exportVideo(
       inputVideo: file,
       assContent: _assContent(),
@@ -815,6 +843,12 @@ class _VideoCaptionMakerScreenState extends State<VideoCaptionMakerScreen> {
       },
     );
     if (!mounted) return;
+    if (!result.success) {
+      // Failed or cancelled after the charge: refund in full.
+      await widget.coins
+          .add(burnInCost, reason: 'caption_burn_in_refund');
+      if (!mounted) return;
+    }
     setState(() {
       _exporting = false;
       _exportProgress = 0;
@@ -1292,7 +1326,8 @@ class _VideoCaptionMakerScreenState extends State<VideoCaptionMakerScreen> {
             const SizedBox(height: 12),
             const Text(
               'Pick a video. Its audio is transcribed into captions — '
-              '50 coins per minute. Pick a caption style first if you '
+              'Server 50 coins per minute, On-device 25 coins flat. '
+              'Pick a caption style first if you '
               'like (11 styles, English + Urdu, Jameel Noori + display '
               'fonts), then transcribe, edit the lines, and save as '
               'SRT, ASS, VTT or TXT — or export the video with the '
@@ -1446,8 +1481,9 @@ class _VideoCaptionMakerScreenState extends State<VideoCaptionMakerScreen> {
                 style: const TextStyle(fontWeight: FontWeight.bold),
               ),
               const SizedBox(height: 12),
-              // Engine picker (v1.0.14): server (50 coins/min) or
-              // on-device Whisper (free, offline, ~74 MB first use).
+              // Engine picker (v1.0.14, priced v1.0.15): server
+              // (50 coins/min) or on-device Whisper (25 coins flat,
+              // offline, ~74 MB first use).
               SegmentedButton<String>(
                 segments: const [
                   ButtonSegment(
@@ -1456,7 +1492,7 @@ class _VideoCaptionMakerScreenState extends State<VideoCaptionMakerScreen> {
                   ),
                   ButtonSegment(
                     value: 'ondevice',
-                    label: Text('On-device (free, offline)'),
+                    label: Text('On-device (25 coins, offline)'),
                   ),
                 ],
                 selected: {_engine},
@@ -1467,8 +1503,9 @@ class _VideoCaptionMakerScreenState extends State<VideoCaptionMakerScreen> {
               if (_engine == 'ondevice') ...[
                 const SizedBox(height: 6),
                 const Text(
-                  'On-device Whisper transcribes free, offline — the '
-                  'tiny model (~74 MB) downloads once on first use.',
+                  'On-device Whisper transcribes for 25 coins flat, '
+                  'offline — the tiny model (~74 MB) downloads once '
+                  'on first use.',
                   style: TextStyle(color: Colors.grey, fontSize: 12),
                 ),
               ],

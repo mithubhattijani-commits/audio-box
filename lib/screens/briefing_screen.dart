@@ -5,12 +5,21 @@ import '../l10n/strings.dart';
 import '../services/ads_service.dart';
 import '../services/audio_download_service.dart';
 import '../services/briefing_service.dart';
+import '../services/coins_service.dart';
 import '../widgets/audio_player_bar.dart';
 
-/// News Briefing: the hourly Nigraan TV briefing audio from the website.
-/// Free to listen — no coins.
+/// News Briefing: the hourly Nigraan TV briefing audio from the
+/// website. Listening costs 10 coins per listen (v1.0.15) — pre-made
+/// audio, no synthesis, so the cheapest flat tier. Downloading the MP3
+/// keeps its usual 1-ad gate.
 class BriefingScreen extends StatefulWidget {
-  const BriefingScreen({super.key});
+  final CoinsService coins;
+
+  /// Coins per listen (v1.0.15): flat, charged once per listen
+  /// session (first play press; pause/resume are free).
+  static const int listenCostCoins = 10;
+
+  const BriefingScreen({super.key, required this.coins});
 
   @override
   State<BriefingScreen> createState() => _BriefingScreenState();
@@ -20,6 +29,34 @@ class _BriefingScreenState extends State<BriefingScreen> {
   BriefingInfo? _info;
   bool _loading = true;
   bool _downloading = false;
+  bool _listenCharged = false;
+
+  /// Gate for the first play press of a listen session: charge
+  /// [BriefingScreen.listenCostCoins] once; pause/resume (and a
+  /// second press after the charge) play free. Returns false when
+  /// the balance is too low, so playback does not start.
+  Future<bool> _onPlayRequested() async {
+    if (_listenCharged) return true;
+    if (!widget.coins.canAfford(BriefingScreen.listenCostCoins)) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text(
+              'Not enough coins — open the Coins tab to earn more.',
+            ),
+          ),
+        );
+      }
+      return false;
+    }
+    final spent = await widget.coins.spend(
+      BriefingScreen.listenCostCoins,
+      reason: 'briefing_listen',
+    );
+    if (!spent) return false;
+    _listenCharged = true;
+    return true;
+  }
 
   @override
   void initState() {
@@ -108,6 +145,7 @@ class _BriefingScreenState extends State<BriefingScreen> {
                           AudioPlayerBar(
                             url: _info?.audioUrl,
                             title: 'Briefing audio',
+                            onPlayRequested: _onPlayRequested,
                           ),
                           if ((_info?.audioUrl ?? '').isNotEmpty)
                             TextButton.icon(

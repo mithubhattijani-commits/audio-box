@@ -5,7 +5,7 @@ import 'caption_service.dart';
 import 'mp3_utils.dart';
 import 'wav_utils.dart';
 
-/// Audio Trimmer & Joiner — fully on-device (v1.0.8, free).
+/// Audio Trimmer & Joiner — fully on-device (v1.0.8).
 ///
 /// WAV: sample-accurate trim + join (same format required on join).
 /// MP3: frame-accurate trim + join (frames are self-contained, so
@@ -13,10 +13,22 @@ import 'wav_utils.dart';
 /// are NOT supported on-device — the screen only offers wav/mp3, and
 /// the error here says so plainly. No server, no paid API, no ffmpeg.
 ///
+/// COINS (v1.0.15): trim costs [trimCostCoins] flat, join costs
+/// [joinCostCoins] flat — light byte-slice work, no AI, no re-encode,
+/// so the cheapest flat tier. The caller charges before the work and
+/// refunds on failure. Downloading a saved file goes through the
+/// usual one-ad gate.
+///
 /// Inputs are capped at 50 MB so a huge file cannot exhaust the
 /// phone's memory (all work is in-memory byte slices).
 class AudioEditService {
   static const int maxFileBytes = 50 * 1024 * 1024;
+
+  /// Coins per trim (v1.0.15): flat — see the class docstring.
+  static const int trimCostCoins = 10;
+
+  /// Coins per join (v1.0.15): flat — see the class docstring.
+  static const int joinCostCoins = 10;
 
   static const List<String> supportedExtensions = ['wav', 'mp3'];
 

@@ -86,7 +86,7 @@ class HomeScreen extends StatelessWidget {
         icon: Icons.newspaper,
         label: AppStrings.tr('news_briefing', locale),
         onTap: () => Navigator.of(context).push(
-          MaterialPageRoute(builder: (_) => const BriefingScreen()),
+          MaterialPageRoute(builder: (_) => BriefingScreen(coins: coins)),
         ),
       ),
       _Tool(
@@ -107,7 +107,8 @@ class HomeScreen extends StatelessWidget {
         label: AppStrings.tr('mp3_converter', locale),
         onTap: () => Navigator.of(context).push(
           MaterialPageRoute(
-            builder: (_) => ConverterScreen(library: library),
+            builder: (_) =>
+                ConverterScreen(coins: coins, library: library),
           ),
         ),
       ),
@@ -386,8 +387,8 @@ class HomeScreen extends StatelessWidget {
                   const SizedBox(height: 8),
                   Text(
                     locale.languageCode == 'ur'
-                        ? 'کیپشنز پر فی منٹ 50 کوائنز لگتے ہیں۔'
-                        : 'Captions cost 50 coins per minute of media.',
+                        ? 'کیپشنز: سرور 50 کوائنز فی منٹ، آن ڈیوائس 25 کوائنز فلیٹ۔'
+                        : 'Captions: Server 50 coins/min, On-device 25 flat.',
                     style:
                         const TextStyle(color: Colors.grey, fontSize: 12),
                     textAlign: TextAlign.center,

@@ -107,7 +107,7 @@ class _MainShellState extends State<MainShell> with WidgetsBindingObserver {
             appLocale: widget.appLocale,
           ),
           CoinsScreen(coins: widget.coins),
-          MyAudioScreen(library: widget.library),
+          MyAudioScreen(coins: widget.coins, library: widget.library),
         ];
         return Scaffold(
           body: IndexedStack(index: _index, children: screens),

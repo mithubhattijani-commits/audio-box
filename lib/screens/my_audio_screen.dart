@@ -6,6 +6,8 @@ import '../l10n/strings.dart';
 import '../models/audio_item.dart';
 import '../services/audio_download_service.dart';
 import '../services/audio_library_service.dart';
+import '../services/caption_service.dart';
+import '../services/coins_service.dart';
 import '../widgets/audio_player_bar.dart';
 import 'converter_screen.dart';
 
@@ -13,8 +15,13 @@ import 'converter_screen.dart';
 /// Play, download, share, convert WAV to MP3, delete.
 class MyAudioScreen extends StatefulWidget {
   final AudioLibraryService library;
+  final CoinsService coins;
 
-  const MyAudioScreen({super.key, required this.library});
+  const MyAudioScreen({
+    super.key,
+    required this.library,
+    required this.coins,
+  });
 
   @override
   State<MyAudioScreen> createState() => _MyAudioScreenState();
@@ -49,7 +56,13 @@ class _MyAudioScreenState extends State<MyAudioScreen> {
     if (_converting) return;
     setState(() => _converting = true);
     try {
-      final parts = await widget.library.convertToMp3(item);
+      // Coins (v1.0.15): re-generating the text as MP3 costs the TTS
+      // rate (50 per ~1-minute chunk) — charged before generating,
+      // refunded in full on failure.
+      final parts = await widget.library.convertToMp3(
+        item,
+        coins: widget.coins,
+      );
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
@@ -61,6 +74,16 @@ class _MyAudioScreenState extends State<MyAudioScreen> {
         ),
       );
       setState(() {});
+    } on InsufficientCoinsException catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            'Not enough coins (${e.cost}) — open the Coins tab to '
+            'earn more.',
+          ),
+        ),
+      );
     } catch (e) {
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
@@ -96,7 +119,10 @@ class _MyAudioScreenState extends State<MyAudioScreen> {
             tooltip: AppStrings.tr('mp3_converter', locale),
             onPressed: () => Navigator.of(context).push(
               MaterialPageRoute(
-                builder: (_) => ConverterScreen(library: widget.library),
+                builder: (_) => ConverterScreen(
+        coins: widget.coins,
+        library: widget.library,
+      ),
               ),
             ),
           ),

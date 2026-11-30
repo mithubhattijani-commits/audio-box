@@ -36,7 +36,7 @@ import '../widgets/bottom_tool_row.dart';
 ///   parts are joined into ONE file (WAV: concatWav, MP3: concatMp3;
 ///   mixed Gemini+Edge-fallback parts go through ffmpeg to WAV first).
 /// - If Gemini fails (quota/429), the generation automatically falls
-///   back to the same-gender free Edge voice.
+///   back to the same-gender Edge voice (same per-chunk coins).
 /// - Speed also changes the pitch (resample) — the UI says so plainly.
 ///   Pitch-only control is NOT possible (needs a phase vocoder).
 /// - Voice previews cost NO coins: one short proxy call per voice per

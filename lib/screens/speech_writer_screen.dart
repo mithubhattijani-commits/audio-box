@@ -12,10 +12,15 @@ import 'tts_screen.dart';
 /// Speech Writer: topic in -> easy Urdu speech text (v1 uses local
 /// templates; AI-written speeches are a follow-up). The text can be sent
 /// to TTS Studio, where generation costs the normal coins.
+/// Writing a speech costs [writeCostCoins] coins flat (v1.0.15).
 class SpeechWriterScreen extends StatefulWidget {
   final CoinsService coins;
   final AudioLibraryService library;
   final ValueNotifier<Locale> appLocale;
+
+  /// Coins per speech written (v1.0.15): flat — local template work,
+  /// no AI, so the cheapest flat tier.
+  static const int writeCostCoins = 10;
 
   const SpeechWriterScreen({
     super.key,
@@ -42,9 +47,28 @@ class _SpeechWriterScreenState extends State<SpeechWriterScreen> {
     'independence': 'Independence Day',
   };
 
-  void _write() {
+  Future<void> _write() async {
     final topic = _topicController.text.trim();
     if (topic.isEmpty) return;
+    // Coins (v1.0.15): 10 flat per speech, charged before the text
+    // is built. Sending the speech to TTS Studio costs the normal
+    // 50/min on top.
+    if (!widget.coins.canAfford(SpeechWriterScreen.writeCostCoins)) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text(
+            'Not enough coins — open the Coins tab to earn more.',
+          ),
+        ),
+      );
+      return;
+    }
+    final spent = await widget.coins.spend(
+      SpeechWriterScreen.writeCostCoins,
+      reason: 'speech_write',
+    );
+    if (!spent) return;
     final occasion = _occasions[_occasion] ?? 'General';
     final long = _length == 'long';
     final points = long
@@ -190,7 +214,8 @@ class _SpeechWriterScreenState extends State<SpeechWriterScreen> {
             ],
             const SizedBox(height: 8),
             const Text(
-              'v1 writes speeches from local templates. AI-written speeches are a follow-up.',
+              'Writing a speech costs 10 coins. v1 writes speeches '
+              'from local templates. AI-written speeches are a follow-up.',
               style: TextStyle(color: Colors.grey, fontSize: 12),
             ),
           ],

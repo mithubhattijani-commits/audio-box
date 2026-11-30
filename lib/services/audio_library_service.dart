@@ -6,6 +6,8 @@ import 'package:path_provider/path_provider.dart';
 import '../models/audio_item.dart';
 import '../models/tts_voice.dart';
 import 'audio_convert_service.dart';
+import 'caption_service.dart';
+import 'coins_service.dart';
 import 'tts_service.dart';
 
 /// On-device library of generated audios: files in the app documents dir
@@ -15,8 +17,11 @@ import 'tts_service.dart';
 /// WAV→MP3 encoder, so "convert to MP3" re-generates the SAME text via
 /// the proxy's Edge endpoint, which returns real MP3 bytes. The result is
 /// a genuine MP3 of the same words (Edge voice of the same gender).
-/// Cost: the conversion itself is free (Edge voices are free); it is
-/// limited to 550 chars per part, so long texts convert into parts.
+/// Cost (v1.0.15): the re-generation is server TTS synthesis, so it
+/// costs the TTS rate — [CoinsService.coinsPerMinute] coins per
+/// 550-char part — charged before generating, refunded in full on
+/// failure. It is limited to 550 chars per part, so long texts
+/// convert into parts.
 class AudioLibraryService {
   static const String _indexFileName = 'audio_index.json';
 
@@ -139,7 +144,15 @@ class AudioLibraryService {
   /// (returns MP3). Same-gender Edge voice is used (Asad for male,
   /// Uzma for female). Long texts convert into one MP3 per 550-char part.
   /// Returns the new MP3 items (empty when the source is already MP3).
-  Future<List<AudioItem>> convertToMp3(AudioItem item) async {
+  ///
+  /// COINS (v1.0.15): re-generation is server TTS synthesis, so it
+  /// costs [CoinsService.coinsPerMinute] coins per chunk — charged
+  /// BEFORE generating, refunded in full when it fails. Throws
+  /// [InsufficientCoinsException] when the balance is too low.
+  Future<List<AudioItem>> convertToMp3(
+    AudioItem item, {
+    required CoinsService coins,
+  }) async {
     await load();
     if (item.ext == 'mp3') return [];
     final sourceVoice = TtsVoice.byId(item.voiceId);
@@ -148,29 +161,46 @@ class AudioLibraryService {
         : TtsVoice.byId('uzma');
     final tts = TtsService();
     final chunks = TtsService.chunkText(item.text, edgeVoice);
-    final out = <AudioItem>[];
-    for (var i = 0; i < chunks.length; i++) {
-      final gen = await tts.generateChunk(chunks[i], edgeVoice);
-      // v1.0.11: an Edge failure falls back to Gemini, which returns
-      // WAV. This flow saves MP3 items, so normalize a WAV part to
-      // MP3 first (rare path — Edge only fails on specific short texts).
-      final bytes = gen.ext == 'wav'
-          ? await AudioConvertService.transcodeBytesToMp3(
-              gen.bytes,
-              gen.ext,
-            )
-          : gen.bytes;
-      final saved = await save(
-        title: '${item.title} (MP3)',
-        text: chunks[i],
-        voice: edgeVoice,
-        bytes: bytes,
-        ext: 'mp3',
-        chunkIndex: i + 1,
-        chunkCount: chunks.length,
-      );
-      out.add(saved);
+    final cost = chunks.length * coins.coinsPerMinute;
+    if (cost > 0 && !coins.canAfford(cost)) {
+      throw InsufficientCoinsException(cost);
     }
-    return out;
+    var spent = false;
+    if (cost > 0) {
+      spent = await coins.spend(cost, reason: 'audio_convert_mp3');
+      if (!spent) throw InsufficientCoinsException(cost);
+    }
+    try {
+      final out = <AudioItem>[];
+      for (var i = 0; i < chunks.length; i++) {
+        final gen = await tts.generateChunk(chunks[i], edgeVoice);
+        // v1.0.11: an Edge failure falls back to Gemini, which returns
+        // WAV. This flow saves MP3 items, so normalize a WAV part to
+        // MP3 first (rare path — Edge only fails on specific short texts).
+        final bytes = gen.ext == 'wav'
+            ? await AudioConvertService.transcodeBytesToMp3(
+                gen.bytes,
+                gen.ext,
+              )
+            : gen.bytes;
+        final saved = await save(
+          title: '${item.title} (MP3)',
+          text: chunks[i],
+          voice: edgeVoice,
+          bytes: bytes,
+          ext: 'mp3',
+          chunkIndex: i + 1,
+          chunkCount: chunks.length,
+        );
+        out.add(saved);
+      }
+      return out;
+    } catch (e) {
+      // Conversion failed after the charge: refund in full.
+      if (spent) {
+        await coins.add(cost, reason: 'audio_convert_mp3_refund');
+      }
+      rethrow;
+    }
   }
 }
