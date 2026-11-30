@@ -96,15 +96,15 @@ class AppStrings {
       'ur': 'آج کی حد مکمل ہو گئی — کل پھر آئیں۔',
     },
     'fallback_used': {
-      'en': 'Gemini was busy — generated with a free Edge voice instead.',
-      'ur': 'جیمنائی مصروف تھا — مفت ایج آواز سے بنا دیا گیا۔',
+      'en': 'Gemini was busy — generated with an Edge voice instead (same coins).',
+      'ur': 'جیمنائی مصروف تھا — ایج آواز سے بنا دیا گیا (اسی کوائنز میں)۔',
     },
     'speech_topic': {'en': 'Speech topic', 'ur': 'تقریر کا موضوع'},
     'write_speech': {'en': 'Write Speech', 'ur': 'تقریر لکھیں'},
     'send_to_tts': {'en': 'Send to TTS Studio', 'ur': 'ٹی ٹی ایس اسٹوڈیو میں بھیجیں'},
     'briefing_note': {
-      'en': 'Hourly news briefing from Nigraan TV — free to listen.',
-      'ur': 'نگران ٹی وی کی ہر گھنٹے کی نیوز بریفنگ — سننا مفت ہے۔',
+      'en': 'Hourly news briefing from Nigraan TV — 10 coins per listen.',
+      'ur': 'نگران ٹی وی کی ہر گھنٹے کی نیوز بریفنگ — سننا 10 کوائنز۔',
     },
   };
 

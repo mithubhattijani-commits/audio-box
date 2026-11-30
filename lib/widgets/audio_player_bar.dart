@@ -5,12 +5,24 @@ import 'package:flutter/material.dart';
 
 /// Compact play/pause + seek bar for one audio file or stream URL.
 /// One [AudioPlayer] per bar; disposed with the widget.
+///
+/// [onPlayRequested] is consulted BEFORE a fresh playback starts
+/// (not on pause/resume): when it returns false, playback does not
+/// start. Used by the News Briefing (v1.0.15) to charge 10 coins per
+/// listen — the first play press of a session.
 class AudioPlayerBar extends StatefulWidget {
   final File? file;
   final String? url;
   final String title;
+  final Future<bool> Function()? onPlayRequested;
 
-  const AudioPlayerBar({super.key, this.file, this.url, this.title = ''});
+  const AudioPlayerBar({
+    super.key,
+    this.file,
+    this.url,
+    this.title = '',
+    this.onPlayRequested,
+  });
 
   @override
   State<AudioPlayerBar> createState() => _AudioPlayerBarState();
@@ -57,6 +69,12 @@ class _AudioPlayerBarState extends State<AudioPlayerBar> {
       if (_position > Duration.zero && _position < _duration) {
         await _player.resume();
       } else {
+        // Fresh play (not a resume): let the caller gate it first
+        // (v1.0.15 — BriefingScreen charges 10 coins per listen).
+        if (widget.onPlayRequested != null) {
+          final allowed = await widget.onPlayRequested!();
+          if (!allowed) return;
+        }
         if (widget.file != null) {
           await _player.play(DeviceFileSource(widget.file!.path));
         } else if (widget.url != null) {

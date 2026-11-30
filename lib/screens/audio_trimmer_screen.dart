@@ -10,7 +10,7 @@ import '../services/audio_library_service.dart';
 import '../services/coins_service.dart';
 import '../widgets/audio_player_bar.dart';
 
-/// Audio Trimmer & Joiner (v1.0.8, free) — fully on-device.
+/// Audio Trimmer & Joiner (v1.0.8) — fully on-device.
 ///
 /// Entry point (route/entry name: `AudioTrimmerScreen`): the Tools
 /// list card "Audio Trimmer & Joiner".
@@ -20,8 +20,9 @@ import '../widgets/audio_player_bar.dart';
 /// or all MP3), reorder them, save one joined file. WAV trim is
 /// sample-accurate; MP3 trim is frame-accurate. WAV joins need the
 /// same sample rate / channels / bit depth. No server, no paid API,
-/// no ffmpeg — and no coins: editing is free. Downloading a saved
-/// file goes through the usual one-ad gate.
+/// no ffmpeg. Trim / join cost 10 coins flat each (v1.0.15 — the
+/// cheapest flat tier; light byte-slice work, no AI, no re-encode).
+/// Downloading a saved file goes through the usual one-ad gate.
 class AudioTrimmerScreen extends StatefulWidget {
   final CoinsService coins;
   final AudioLibraryService library;
@@ -115,6 +116,27 @@ class _AudioTrimmerScreenState extends State<AudioTrimmerScreen> {
       setState(() => _message = 'Pick a range of at least 0.1 seconds.');
       return;
     }
+    // Coins (v1.0.15): 10 flat per trim, charged before the work
+    // and refunded in full on failure.
+    const trimCost = AudioEditService.trimCostCoins;
+    if (!widget.coins.canAfford(trimCost)) {
+      setState(
+        () => _message =
+            'Not enough coins — open the Coins tab to earn more.',
+      );
+      return;
+    }
+    final trimSpent =
+        await widget.coins.spend(trimCost, reason: 'audio_trim');
+    if (!trimSpent) {
+      if (mounted) {
+        setState(
+          () => _message =
+              'Not enough coins — open the Coins tab to earn more.',
+        );
+      }
+      return;
+    }
     setState(() {
       _busy = true;
       _message = null;
@@ -138,6 +160,7 @@ class _AudioTrimmerScreenState extends State<AudioTrimmerScreen> {
       if (!mounted) return;
       setState(() => _result = item);
     } catch (e) {
+      await widget.coins.add(trimCost, reason: 'audio_trim_refund');
       if (mounted) setState(() => _message = 'Trim failed: $e');
     } finally {
       if (mounted) setState(() => _busy = false);
@@ -177,6 +200,27 @@ class _AudioTrimmerScreenState extends State<AudioTrimmerScreen> {
 
   Future<void> _joinAndSave() async {
     if (_joinFiles.isEmpty || _busy) return;
+    // Coins (v1.0.15): 10 flat per join, charged before the work
+    // and refunded in full on failure.
+    const joinCost = AudioEditService.joinCostCoins;
+    if (!widget.coins.canAfford(joinCost)) {
+      setState(
+        () => _message =
+            'Not enough coins — open the Coins tab to earn more.',
+      );
+      return;
+    }
+    final joinSpent =
+        await widget.coins.spend(joinCost, reason: 'audio_join');
+    if (!joinSpent) {
+      if (mounted) {
+        setState(
+          () => _message =
+              'Not enough coins — open the Coins tab to earn more.',
+        );
+      }
+      return;
+    }
     setState(() {
       _busy = true;
       _message = null;
@@ -195,6 +239,7 @@ class _AudioTrimmerScreenState extends State<AudioTrimmerScreen> {
       if (!mounted) return;
       setState(() => _result = item);
     } catch (e) {
+      await widget.coins.add(joinCost, reason: 'audio_join_refund');
       if (mounted) setState(() => _message = 'Join failed: $e');
     } finally {
       if (mounted) setState(() => _busy = false);
@@ -240,8 +285,8 @@ class _AudioTrimmerScreenState extends State<AudioTrimmerScreen> {
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             const Text(
-              'Trim audio or join several clips into one — on your phone, '
-              'free, no coins. WAV and MP3 only.',
+              'Trim audio or join several clips into one — on your '
+              'phone. 10 coins per trim or join. WAV and MP3 only.',
             ),
             const SizedBox(height: 12),
             SegmentedButton<String>(

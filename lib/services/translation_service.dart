@@ -3,7 +3,7 @@ import 'package:google_mlkit_translation/google_mlkit_translation.dart';
 import 'caption_service.dart';
 import 'coins_service.dart';
 
-/// Caption translation Urdu↔English (v1.0.8, free) — fully on-device
+/// Caption translation Urdu↔English (v1.0.8) — fully on-device
 /// with ML Kit. No server, no paid API, no keys.
 ///
 /// Why on-device: the TTS proxy has NO text endpoint — it only serves

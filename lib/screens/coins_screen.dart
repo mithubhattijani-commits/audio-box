@@ -198,9 +198,10 @@ class _CoinsScreenState extends State<CoinsScreen> {
               ),
             ),
             const SizedBox(height: 16),
-            // AI Engines (v1.0.14): on-device engines with manual
-            // download. The Whisper model (~74 MB) downloads once
-            // and then transcribes free, offline, 0 coins per use.
+            // AI Engines (v1.0.14, priced v1.0.15): on-device engines
+            // with manual download. The Whisper model (~74 MB)
+            // downloads once and then transcribes offline for 25
+            // coins per use.
             const _EnginesSection(),
             const SizedBox(height: 16),
             const Text(
@@ -214,12 +215,12 @@ class _CoinsScreenState extends State<CoinsScreen> {
   }
 }
 
-/// AI Engines section (v1.0.14): on-device engines with manual
-/// download. Today there is one engine — Whisper tiny for free
-/// offline transcription. The model (~74 MB) downloads once; after
-/// that the Caption Generator / Video Maker can transcribe free,
-/// offline, 0 coins per use. The server path keeps its exact
-/// current pricing (50 coins/min).
+/// AI Engines section (v1.0.14, priced v1.0.15): on-device engines
+/// with manual download. Today there is one engine — Whisper tiny
+/// for offline transcription at 25 coins per use. The model (~74 MB)
+/// downloads once; after that the Caption Generator / Video Maker
+/// can transcribe offline, 25 coins flat. The server path keeps its
+/// exact current pricing (50 coins/min).
 class _EnginesSection extends StatefulWidget {
   const _EnginesSection();
 
@@ -306,7 +307,7 @@ class _EnginesSectionState extends State<_EnginesSection> {
                         style: TextStyle(fontWeight: FontWeight.w600),
                       ),
                       Text(
-                        'Free, offline, 0 coins per use',
+                        '25 coins per transcription, offline',
                         style: TextStyle(color: Colors.grey, fontSize: 13),
                       ),
                     ],

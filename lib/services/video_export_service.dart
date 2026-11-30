@@ -8,6 +8,7 @@ import 'package:ffmpeg_kit_flutter_new/return_code.dart';
 import 'package:path_provider/path_provider.dart';
 
 import 'ads_service.dart';
+import 'caption_service.dart';
 import 'referral_service.dart';
 import 'remote_config_service.dart';
 
@@ -94,11 +95,29 @@ enum VideoExportUnlock {
 /// Fail-soft: skipped = no export + a short message; unavailable =
 /// export runs anyway.
 ///
+/// COINS (v1.0.15): the burn-in also costs [coinsPerMinute] coins per
+/// started minute of video ([costForDuration], min 25, cap 250) —
+/// ffmpeg re-encodes every frame, so the price scales with the video
+/// length. Charged by the caller BEFORE the export runs (after the
+/// ad unlock) and refunded in full when the export fails or is
+/// cancelled. The ad unlock above stays exactly as it is — same as
+/// TTS Studio: coins pay for the work, the ad pays for delivery.
+///
 /// The ASS subtitles filter is tried first (full style: colours,
 /// karaoke, outline, position). If it fails, a per-line drawtext
 /// fallback runs instead. If both fail, the error (with the ffmpeg
 /// log tail) is returned — never a silent skip, never a crash.
 class VideoExportService {
+  /// Coins per started minute of video for a burn-in export
+  /// (v1.0.15). Same rounding as captions: ceil to whole minutes,
+  /// min 1, cap 10 (see [costForDuration]).
+  static const int coinsPerMinute = 25;
+
+  /// Coins for a burn-in of [duration]: [coinsPerMinute] per started
+  /// minute, min 25, cap 250.
+  static int costForDuration(Duration? duration) =>
+      CaptionService.costForDuration(duration, coinsPerMinute);
+
   /// Set while a user cancel is in flight (v1.0.14): [cancel] marks
   /// it and calls `FFmpegKit.cancel()`; [exportVideo] checks it
   /// after each ffmpeg attempt so a cancelled run reports itself

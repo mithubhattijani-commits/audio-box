@@ -39,20 +39,25 @@ import 'captions_history_screen.dart';
 /// plain-text copy — and, for a video file, the video itself with
 /// captions burned in (on-device ffmpeg, 720p/1080p).
 ///
-/// COINS: 50 per minute of media (same rate as TTS generation),
-/// rounded up to whole minutes, minimum 50 — charged through the
-/// existing audiobox-spend-coins function BEFORE transcribing (see
-/// CaptionService.transcribeCharged; refunded in full if
-/// transcription fails). Too few coins → a message pointing at the
-/// Coins tab.
+/// COINS: Server 50 per minute of media (same rate as TTS
+/// generation), rounded up to whole minutes, minimum 50 — charged
+/// through the existing audiobox-spend-coins function BEFORE
+/// transcribing (see CaptionService.transcribeCharged; refunded in
+/// full if transcription fails). On-device Whisper: 25 coins flat
+/// per transcription (v1.0.15, see
+/// OnDeviceTranscriptionService.transcribeCharged). Too few coins →
+/// a message pointing at the Coins tab.
 ///
 /// SRT/ASS/VTT/TXT DELIVERY: the file save goes through the existing
 /// AudioDownloadService.downloadBytesWithAds with the remote-config
 /// downloadAdsRequired count (default 2, both fully watched).
-/// VIDEO EXPORT AD: ONE rewarded ad, shown BEFORE the burn-in runs
-/// (ad-unlock, fail-soft — skipped = no export, unavailable = the
-/// export runs anyway); that same ad covers the download, no second
-/// ad for the same file. Copying captions is free (no ad).
+/// VIDEO EXPORT AD + COINS: ONE rewarded ad, shown BEFORE the
+/// burn-in runs (ad-unlock, fail-soft — skipped = no export,
+/// unavailable = the export runs anyway); that same ad covers the
+/// download, no second ad for the same file. The burn-in ALSO costs
+/// 25 coins per started minute of video (v1.0.15, min 25, cap 250),
+/// charged after the ad unlock and refunded in full on failure or
+/// cancel. Copying captions is free (no ad).
 ///
 /// WORD TIMING: the proxy returns real Whisper word timings, so the
 /// karaoke / pop / typewriter styles highlight the word actually
@@ -88,8 +93,8 @@ class _CaptionGeneratorScreenState extends State<CaptionGeneratorScreen> {
   VideoSize? _videoSize;
   String _lang = 'ur';
   // v1.0.14 — transcription engine: 'server' (50 coins/min, the
-  // default for long files) or 'ondevice' (free, offline, Whisper
-  // tiny downloads ~74 MB once). Server pricing is unchanged.
+  // default for long files) or 'ondevice' (25 coins flat, offline,
+  // Whisper tiny downloads ~74 MB once). Server pricing is unchanged.
   String _engine = 'server';
   double? _modelDownloadProgress;
   bool _busy = false;
@@ -129,7 +134,7 @@ class _CaptionGeneratorScreenState extends State<CaptionGeneratorScreen> {
   double _previewSeconds = 0;
 
   int get _cost => _engine == 'ondevice'
-      ? 0
+      ? OnDeviceTranscriptionService.transcriptionCostCoins
       : CaptionService.costForDuration(
           _duration, widget.coins.coinsPerMinute);
 
@@ -651,10 +656,12 @@ class _CaptionGeneratorScreenState extends State<CaptionGeneratorScreen> {
     try {
       final TranscriptionResult result;
       if (_engine == 'ondevice') {
-        // Free on-device path: no coins are charged, no refund
-        // logic — the Whisper model downloads once (~74 MB).
+        // On-device path (v1.0.15): 25 coins flat, charged before
+        // the work and refunded in full on failure — the Whisper
+        // model itself downloads once (~74 MB) for free.
         final segments =
-            await OnDeviceTranscriptionService.transcribe(
+            await OnDeviceTranscriptionService.transcribeCharged(
+          coins: widget.coins,
           file: file,
           lang: _lang,
           onModelDownloadProgress: (p) {
@@ -800,6 +807,9 @@ class _CaptionGeneratorScreenState extends State<CaptionGeneratorScreen> {
   /// Skipped ad = no export + a short message. No ad available =
   /// fail-soft, the export runs anyway. The same ad covers the
   /// download — no second ad is shown for this file.
+  /// COINS (v1.0.15): the burn-in also costs 25 coins per started
+  /// minute of video (min 25, cap 250) — charged after the ad unlock
+  /// and refunded in full when the export fails or is cancelled.
   Future<void> _exportVideo() async {
     final file = _file;
     if (file == null || !_isVideoFile || _segments.isEmpty || _exporting) {
@@ -811,6 +821,7 @@ class _CaptionGeneratorScreenState extends State<CaptionGeneratorScreen> {
       }
       return;
     }
+    final locale = Localizations.localeOf(context);
     setState(() {
       _exporting = true;
       _exportProgress = 0;
@@ -825,6 +836,24 @@ class _CaptionGeneratorScreenState extends State<CaptionGeneratorScreen> {
       });
       return;
     }
+    final burnInCost = VideoExportService.costForDuration(_duration);
+    if (!widget.coins.canAfford(burnInCost)) {
+      setState(() {
+        _exporting = false;
+        _message = AppStrings.tr('not_enough_coins', locale);
+      });
+      return;
+    }
+    final spent =
+        await widget.coins.spend(burnInCost, reason: 'caption_burn_in');
+    if (!mounted) return;
+    if (!spent) {
+      setState(() {
+        _exporting = false;
+        _message = AppStrings.tr('not_enough_coins', locale);
+      });
+      return;
+    }
     final result = await VideoExportService.exportVideo(
       inputVideo: file,
       assContent: _assContent(),
@@ -835,6 +864,12 @@ class _CaptionGeneratorScreenState extends State<CaptionGeneratorScreen> {
       },
     );
     if (!mounted) return;
+    if (!result.success) {
+      // Failed or cancelled after the charge: refund in full.
+      await widget.coins
+          .add(burnInCost, reason: 'caption_burn_in_refund');
+      if (!mounted) return;
+    }
     setState(() {
       _exporting = false;
       _exportProgress = 0;
@@ -1297,8 +1332,9 @@ class _CaptionGeneratorScreenState extends State<CaptionGeneratorScreen> {
             const SizedBox(height: 12),
             const Text(
               'Pick an audio or video file. Its speech is transcribed '
-              'into time-stamped captions — 50 coins per minute of '
-              'media. Pick a caption style first if you like (11 '
+              'into time-stamped captions — Server 50 coins per minute '
+              'of media, On-device 25 coins flat. Pick a caption style '
+              'first if you like (11 '
               'styles, English + Urdu, Jameel Noori + display fonts), '
               'then transcribe, edit the lines, and save as SRT, ASS, '
               'VTT or TXT. Pick a video file to also export it with '
@@ -1344,8 +1380,9 @@ class _CaptionGeneratorScreenState extends State<CaptionGeneratorScreen> {
                 ),
               ),
               const SizedBox(height: 12),
-              // Engine picker (v1.0.14): server (50 coins/min) or
-              // on-device Whisper (free, offline, ~74 MB first use).
+              // Engine picker (v1.0.14, priced v1.0.15): server
+              // (50 coins/min) or on-device Whisper (25 coins flat,
+              // offline, ~74 MB first use).
               SegmentedButton<String>(
                 segments: const [
                   ButtonSegment(
@@ -1354,7 +1391,7 @@ class _CaptionGeneratorScreenState extends State<CaptionGeneratorScreen> {
                   ),
                   ButtonSegment(
                     value: 'ondevice',
-                    label: Text('On-device (free, offline)'),
+                    label: Text('On-device (25 coins, offline)'),
                   ),
                 ],
                 selected: {_engine},
@@ -1365,8 +1402,9 @@ class _CaptionGeneratorScreenState extends State<CaptionGeneratorScreen> {
               if (_engine == 'ondevice') ...[
                 const SizedBox(height: 6),
                 const Text(
-                  'On-device Whisper transcribes free, offline — the '
-                  'tiny model (~74 MB) downloads once on first use.',
+                  'On-device Whisper transcribes for 25 coins flat, '
+                  'offline — the tiny model (~74 MB) downloads once '
+                  'on first use.',
                   style: TextStyle(color: Colors.grey, fontSize: 12),
                 ),
               ],

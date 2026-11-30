@@ -2,7 +2,7 @@
 ///
 /// Gemini voices go through the proxy's POST /tts endpoint (Aoede/Charon,
 /// max 2000 chars per call). Edge voices go through POST /edge-tts
-/// (ur-PK-AsadNeural / ur-PK-UzmaNeural, max 600 chars ≈ 1 minute, free).
+/// (ur-PK-AsadNeural / ur-PK-UzmaNeural, max 600 chars ≈ 1 minute).
 enum TtsEngine { gemini, edge }
 
 class TtsVoice {
@@ -15,8 +15,8 @@ class TtsVoice {
   final String apiVoice;
 
   /// Gemini voices are the premium ones (quota-limited); Edge voices are
-  /// free. v1 charges the same 50 coins per chunk for both — the price
-  /// difference is a follow-up tuning knob, not a v1 blocker.
+  /// the fallback. v1 charges the same 50 coins per chunk for both —
+  /// the price difference is a follow-up tuning knob, not a v1 blocker.
   final bool isPremium;
 
   const TtsVoice({

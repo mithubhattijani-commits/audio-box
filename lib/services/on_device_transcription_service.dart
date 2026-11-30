@@ -7,6 +7,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:whisper_ggml_plus/whisper_ggml_plus.dart';
 
 import 'caption_service.dart';
+import 'coins_service.dart';
 
 /// On-device transcription (v1.0.14) — Whisper tiny via whisper.cpp,
 /// ported from Jaani Studio's `FileCaptionEngine`
@@ -21,7 +22,10 @@ import 'caption_service.dart';
 ///   on success so an interrupted download never leaves a corrupt
 ///   model; falls back to the plugin's own `downloadModel()` if the
 ///   own download fails. Cached at the plugin's own model path.
-/// - Cost: 0 coins per use after the one-time ~74 MB download. The
+/// - Cost: [transcriptionCostCoins] coins flat per transcription
+///   (v1.0.15 — charged by the caller via [transcribeCharged], same
+///   charge-then-work + refund-on-failure pattern as the server
+///   path). The one-time ~74 MB model download stays free. The
 ///   server path keeps its exact current pricing (50/min, cap 500).
 /// - [transcribe] returns the same [CaptionSegment] list (with real
 ///   word timings from a word-level pass) the proxy path returns, so
@@ -55,6 +59,12 @@ class OnDeviceTranscriptionService {
   /// (the verified size above; the exact byte count is pinned on
   /// first success).
   static const int approxModelBytes = knownModelBytes;
+
+  /// Coins charged per transcription (v1.0.15): flat, any length up
+  /// to the 10-minute limit — the same 25-coin flat Jaani Studio
+  /// charges for its on-device Whisper. The model download itself
+  /// stays free.
+  static const int transcriptionCostCoins = 25;
 
   /// Makes sure the tiny model exists at the plugin's model path.
   /// Downloads to a `.part` file first and renames on success.
@@ -250,6 +260,41 @@ class OnDeviceTranscriptionService {
       try {
         await wav.delete();
       } catch (_) {}
+    }
+  }
+
+  /// Charge-then-transcribe, in that order (same pattern as
+  /// [CaptionService.transcribeCharged]): the flat
+  /// [transcriptionCostCoins] is checked and spent BEFORE any work.
+  /// If transcription then fails, the spend is refunded in full.
+  /// Throws [InsufficientCoinsException] when the balance is too low
+  /// (nothing is spent in that case).
+  static Future<List<CaptionSegment>> transcribeCharged({
+    required CoinsService coins,
+    required File file,
+    required String lang,
+    void Function(double progress)? onModelDownloadProgress,
+    void Function(double progress)? onProgress,
+  }) async {
+    const cost = transcriptionCostCoins;
+    if (!coins.canAfford(cost)) {
+      throw InsufficientCoinsException(cost);
+    }
+    final spent = await coins.spend(cost, reason: 'caption_ondevice');
+    if (!spent) {
+      throw InsufficientCoinsException(cost);
+    }
+    try {
+      return await transcribe(
+        file: file,
+        lang: lang,
+        onModelDownloadProgress: onModelDownloadProgress,
+        onProgress: onProgress,
+      );
+    } catch (e) {
+      // Transcription failed after the charge: refund in full.
+      await coins.add(cost, reason: 'caption_ondevice_refund');
+      rethrow;
     }
   }
 

@@ -164,17 +164,19 @@ class TtsService {
 
   /// Generate audio for ONE chunk of text, with automatic fallback:
   /// if the Gemini endpoint fails (quota/429/any error) the generation
-  /// is retried with the same-gender Edge voice (Asad/Uzma), which is
-  /// free. The caller shows a note when [GeneratedAudio.fellBackToEdge]
-  /// is true. Throws only when BOTH engines fail.
+  /// is retried with the same-gender Edge voice (Asad/Uzma) at the
+  /// same per-chunk charge. The caller shows a note when
+  /// [GeneratedAudio.fellBackToEdge] is true. Throws only when BOTH
+  /// engines fail.
   ///
   /// v1.0.11 — the reverse also holds: when an Edge voice is selected
   /// (or Gemini is disabled remotely) and Edge fails or returns empty
   /// audio, the SAME text is retried with the same-gender Gemini voice
   /// (Asad -> Charon, Uzma -> Aoede), silently — [GeneratedAudio.ext]
   /// is then 'wav', not 'mp3'. No extra coin charge either way: TTS
-  /// Studio charges per chunk regardless of engine, and re-generate /
-  /// MP3 conversion are free.
+  /// Studio charges per chunk regardless of engine; re-generate /
+  /// MP3 conversion are charged in the calling screen (Converter /
+  /// My Audio, v1.0.15).
   Future<GeneratedAudio> generateChunkWithFallback(
     String text,
     TtsVoice voice, {
@@ -202,7 +204,8 @@ class TtsService {
     try {
       return await _generateGemini(text, voice, lang);
     } catch (e) {
-      // Gemini busy / quota / error -> fall back to free Edge voice.
+      // Gemini busy / quota / error -> fall back to the same-gender
+      // Edge voice (same per-chunk charge).
       if (!cfg.edgeEnabled) rethrow;
       final edgeVoice = edgeFallbackFor(voice);
       final gen = await _generateEdge(text, edgeVoice);
