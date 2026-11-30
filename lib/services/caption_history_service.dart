@@ -87,6 +87,25 @@ class CaptionHistoryService {
   static const String _key = 'ab_caption_history';
   static const int maxEntries = 20;
 
+  // Monotonic suffix so two entries saved in the same millisecond with
+  // the same segment count never share an id. The old
+  // '$ms-$segments.length' id collided, and deleteEntry(id) then
+  // removed BOTH entries. The ms part keeps ids unique across restarts
+  // (a persisted entry's ms is always in the past).
+  static int _lastMs = 0;
+  static int _sameMsCount = 0;
+
+  static String _newId(int segmentCount) {
+    final ms = DateTime.now().millisecondsSinceEpoch;
+    if (ms == _lastMs) {
+      _sameMsCount++;
+    } else {
+      _lastMs = ms;
+      _sameMsCount = 0;
+    }
+    return '$ms-$_sameMsCount-$segmentCount';
+  }
+
   /// Save one completed job to history (newest first). Returns the
   /// entry id. Silently drops the oldest entries past [maxEntries].
   static Future<String> saveEntry({
@@ -99,8 +118,7 @@ class CaptionHistoryService {
   }) async {
     final prefs = await SharedPreferences.getInstance();
     final entries = await listEntries();
-    final id =
-        '${DateTime.now().millisecondsSinceEpoch}-${segments.length}';
+    final id = _newId(segments.length);
     entries.insert(
       0,
       CaptionHistoryEntry(
