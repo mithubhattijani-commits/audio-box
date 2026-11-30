@@ -169,7 +169,6 @@ class _TtsScreenState extends State<TtsScreen>
   /// Background music under the voice (off by default).
   bool _musicOn = false;
 
-  bool _showAllVoices = false;
   bool _showAllHistory = false;
 
   // Voice preview playback (one player; cached sample per voice).
@@ -886,6 +885,34 @@ class _TtsScreenState extends State<TtsScreen>
     );
   }
 
+  /// Voice picker, grouped by engine: Gemini voices first under
+  /// "Best for Urdu", the rest under "Best for English". Grouping
+  /// uses each voice's own [TtsEngine] — no hardcoded voice list.
+  /// A voice lands in the Gemini group only when its engine is
+  /// [TtsEngine.gemini]; anything else goes to the English group.
+  Widget _groupedVoiceGrids(List<TtsVoice> voices) {
+    final gemini =
+        voices.where((v) => v.engine == TtsEngine.gemini).toList();
+    final other =
+        voices.where((v) => v.engine != TtsEngine.gemini).toList();
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        if (gemini.isNotEmpty) ...[
+          _sectionTitle('Best for Urdu'),
+          const SizedBox(height: 8),
+          _voiceGrid(gemini),
+        ],
+        if (other.isNotEmpty) ...[
+          if (gemini.isNotEmpty) const SizedBox(height: 16),
+          _sectionTitle('Best for English'),
+          const SizedBox(height: 8),
+          _voiceGrid(other),
+        ],
+      ],
+    );
+  }
+
 
   // ---- Bottom tool row (v1.0.14) ----
   //
@@ -1023,7 +1050,7 @@ class _TtsScreenState extends State<TtsScreen>
           ],
         );
       case 'voice':
-        return _voiceGrid(TtsVoice.all);
+        return _groupedVoiceGrids(TtsVoice.all);
       case 'tone':
         return Column(
           crossAxisAlignment: CrossAxisAlignment.start,
@@ -1154,8 +1181,6 @@ class _TtsScreenState extends State<TtsScreen>
         ? 0
         : TtsService.chunkText(text, _effectiveVoice).length;
     final allVoices = TtsVoice.all;
-    final firstVoices = allVoices.sublist(0, 4);
-    final moreVoices = allVoices.sublist(4);
     final historyEntries = _history.entries;
     final String toneLine;
     if (_tone != null) {
@@ -1315,37 +1340,11 @@ class _TtsScreenState extends State<TtsScreen>
             ),
             const SizedBox(height: 16),
 
-            // Voice grid (8 voices, +4 more expandable).
+            // Voice grid, grouped by engine: Gemini first
+            // ("Best for Urdu"), then the rest ("Best for English").
             _sectionTitle('Voice  —  tap ▶ to preview'),
             const SizedBox(height: 8),
-            _voiceGrid(firstVoices),
-            const SizedBox(height: 10),
-            if (!_showAllVoices)
-              InkWell(
-                onTap: () => setState(() => _showAllVoices = true),
-                borderRadius: BorderRadius.circular(12),
-                child: Container(
-                  padding: const EdgeInsets.symmetric(vertical: 12),
-                  decoration: BoxDecoration(
-                    color: Colors.white,
-                    borderRadius: BorderRadius.circular(12),
-                    border: Border.all(color: Colors.grey.shade300),
-                  ),
-                  child: Text(
-                    '+ 4 more voices  —  Noor  •  Veer  •  Chand  •  Hawa',
-                    textAlign: TextAlign.center,
-                    style: const TextStyle(fontWeight: FontWeight.w600),
-                  ),
-                ),
-              )
-            else ...[
-              _voiceGrid(moreVoices),
-              const SizedBox(height: 10),
-              TextButton(
-                onPressed: () => setState(() => _showAllVoices = false),
-                child: const Text('Show less'),
-              ),
-            ],
+            _groupedVoiceGrids(allVoices),
             const SizedBox(height: 16),
 
             // Tone presets.
