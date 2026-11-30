@@ -8,6 +8,7 @@ import 'package:ffmpeg_kit_flutter_new/return_code.dart';
 import 'package:path_provider/path_provider.dart';
 
 import 'ads_service.dart';
+import 'referral_service.dart';
 import 'remote_config_service.dart';
 
 /// Burn-in quality for the video export (v1.0.10).
@@ -57,11 +58,16 @@ class VideoExportResult {
     required this.success,
     this.outputPath,
     this.error,
+    this.cancelled = false,
   });
 
   final bool success;
   final String? outputPath;
   final String? error;
+
+  /// True when the user cancelled mid-export (distinct from a
+  /// failure: the partial output was deleted, nothing was saved).
+  final bool cancelled;
 }
 
 /// Outcome of the pre-export ad unlock (v1.0.10 ad rule).
@@ -93,6 +99,21 @@ enum VideoExportUnlock {
 /// fallback runs instead. If both fail, the error (with the ffmpeg
 /// log tail) is returned — never a silent skip, never a crash.
 class VideoExportService {
+  /// Set while a user cancel is in flight (v1.0.14): [cancel] marks
+  /// it and calls `FFmpegKit.cancel()`; [exportVideo] checks it
+  /// after each ffmpeg attempt so a cancelled run reports itself
+  /// cancelled (not failed) and deletes its partial output.
+  static bool _cancelRequested = false;
+
+  /// Cancel the in-flight burn-in export, if any (v1.0.14, copied
+  /// from Jaani's FfmpegService.cancel: `FFmpegKit.cancel()` on the
+  /// running session + partial-output cleanup by the caller). A
+  /// no-op when nothing is running.
+  static void cancel() {
+    _cancelRequested = true;
+    unawaited(FFmpegKit.cancel());
+  }
+
   /// Read the video stream size (+ duration) with ffprobe. Null
   /// when the file cannot be probed — callers then fall back to the
   /// landscape canvas / horizontal scale.
@@ -179,6 +200,8 @@ class VideoExportService {
     }
     final result = await UnityAdsService.showRewardedAd();
     if (result == UnityAdResult.completed) {
+      // First-ad hook (v1.0.14 Share & Earn).
+      unawaited(ReferralService.instance.noteAdWatched());
       return VideoExportUnlock.allowed;
     }
     if (result == UnityAdResult.skipped) {
@@ -200,6 +223,7 @@ class VideoExportService {
     required String baseName,
     void Function(double progress)? onProgress,
   }) async {
+    _cancelRequested = false;
     try {
       final tmp = await getTemporaryDirectory();
       final stamp = DateTime.now().millisecondsSinceEpoch;
@@ -248,6 +272,10 @@ class VideoExportService {
       if (ReturnCode.isSuccess(rc)) {
         return VideoExportResult(success: true, outputPath: outPath);
       }
+      if (_cancelRequested || ReturnCode.isCancel(rc)) {
+        await _deleteIfExists(outPath);
+        return const VideoExportResult(success: false, cancelled: true);
+      }
       final assLogs = await session.getAllLogsAsString() ?? '';
 
       // Attempt 2: drawtext fallback (one drawtext per line). The
@@ -286,6 +314,14 @@ class VideoExportService {
         if (ReturnCode.isSuccess(rc)) {
           return VideoExportResult(success: true, outputPath: outPath);
         }
+        if (_cancelRequested || ReturnCode.isCancel(rc)) {
+          await _deleteIfExists(outPath);
+          return const VideoExportResult(success: false, cancelled: true);
+        }
+      }
+      if (_cancelRequested) {
+        await _deleteIfExists(outPath);
+        return const VideoExportResult(success: false, cancelled: true);
       }
       final logs = await session.getAllLogsAsString() ?? '';
       final tail = (assLogs.isNotEmpty ? assLogs : logs).trim();
@@ -301,6 +337,14 @@ class VideoExportService {
     } catch (e) {
       return VideoExportResult(success: false, error: e.toString());
     }
+  }
+
+  /// Delete a partial export output (best-effort, after cancel).
+  static Future<void> _deleteIfExists(String path) async {
+    try {
+      final file = File(path);
+      if (await file.exists()) await file.delete();
+    } catch (_) {}
   }
 
   /// Escape a file path for use inside an ffmpeg filter argument:

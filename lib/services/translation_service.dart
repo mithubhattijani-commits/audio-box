@@ -113,6 +113,12 @@ class TranslationService {
           start: segments[i].start,
           end: segments[i].end,
           text: texts[i],
+          // Keep the source line's real word timings on the
+          // translated line (v1.0.14): the translation is a different
+          // language, but the timings still mark when the line is
+          // spoken, so karaoke keeps working instead of falling back
+          // to even-split.
+          words: segments[i].words,
         ),
     ];
   }

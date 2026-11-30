@@ -37,6 +37,8 @@ jobs:
 
       - name: Analyze
         run: flutter analyze
+      - name: Test
+        run: flutter test
 
       # Release signing: the keystore is stored ENCRYPTED in the repo
       # (android/app/audiobox-release.keystore.enc) and decrypted here

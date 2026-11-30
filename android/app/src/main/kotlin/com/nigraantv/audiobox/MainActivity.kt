@@ -14,8 +14,16 @@ import io.flutter.plugin.common.MethodChannel
 /// and served one-shot over the `nigraan.tts/share` MethodChannel —
 /// Dart reads it via SharedTextService.takeSharedText() and pre-fills
 /// the TTS Studio text box. Nothing else in the activity changes.
+///
+/// Share & Earn (v1.0.14): the https App Link
+/// (nigraantv.xyz/apps/?ref=CODE) and the `audiobox://ref/CODE`
+/// scheme are stashed the same way and served over the second
+/// `audio_box/referral` MethodChannel (onLink push + getInitialLink);
+/// the existing share channel is untouched.
 class MainActivity : FlutterActivity() {
     private var sharedText: String? = null
+    private var referralLink: String? = null
+    private var referralMethodChannel: MethodChannel? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -32,6 +40,29 @@ class MainActivity : FlutterActivity() {
             intent.type?.startsWith("text/") == true
         ) {
             sharedText = intent.getStringExtra(Intent.EXTRA_TEXT)
+        }
+        // Referral deep link (v1.0.14): https App Link
+        // nigraantv.xyz/apps/?ref=CODE or audiobox://ref/CODE.
+        // ACTION_VIEW with a ref code is stashed and pushed to Dart;
+        // anything else is ignored (e.g. a plain /apps/ visit).
+        if (intent?.action == Intent.ACTION_VIEW) {
+            val uri = intent.data
+            val ref = uri?.getQueryParameter("ref")
+                ?: if (uri?.scheme == "audiobox" && uri.host == "ref") {
+                    uri.pathSegments.firstOrNull()
+                } else {
+                    null
+                }
+            if (!ref.isNullOrEmpty()) {
+                val link = uri.toString()
+                // If Dart is already listening, push it live;
+                // otherwise stash it for getInitialLink.
+                if (referralMethodChannel != null) {
+                    referralMethodChannel?.invokeMethod("onLink", link)
+                } else {
+                    referralLink = link
+                }
+            }
         }
     }
 
@@ -57,6 +88,23 @@ class MainActivity : FlutterActivity() {
                 result.success(setLauncherIcon(icon))
             } else {
                 result.notImplemented()
+            }
+        }
+        // Referral deep links (v1.0.14) — second channel; the
+        // nigraan.tts/share channel above is untouched.
+        // getInstallReferrer is NOT implemented natively (same as
+        // Jaani Studio): Dart treats it as "no referrer".
+        referralMethodChannel = MethodChannel(
+            flutterEngine.dartExecutor.binaryMessenger,
+            "audio_box/referral",
+        )
+        referralMethodChannel?.setMethodCallHandler { call, result ->
+            when (call.method) {
+                "getInitialLink" -> {
+                    result.success(referralLink)
+                    referralLink = null
+                }
+                else -> result.notImplemented()
             }
         }
     }

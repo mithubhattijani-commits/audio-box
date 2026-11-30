@@ -12,6 +12,7 @@ import 'services/audio_library_service.dart';
 import 'services/coins_service.dart';
 import 'services/google_auth_service.dart';
 import 'services/launcher_icon_service.dart';
+import 'services/referral_service.dart';
 import 'services/remote_config_service.dart';
 import 'theme.dart';
 
@@ -33,6 +34,9 @@ Future<void> main() async {
   // first frame inside MainShell — nothing here may block startup.
   final coins = CoinsService();
   await coins.load();
+  // Share & Earn (v1.0.14): the referral service credits into this
+  // same balance instance.
+  ReferralService.instance.attachCoins(coins);
   // Cached remote config (disk only, no network) loads before the first
   // frame so the splash screen can already use a remotely-set poster
   // image on this launch.

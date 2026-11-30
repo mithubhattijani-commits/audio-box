@@ -4,6 +4,7 @@ import 'dart:io';
 
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
+import 'package:share_plus/share_plus.dart';
 import 'package:flutter/services.dart';
 
 import '../l10n/strings.dart';
@@ -11,14 +12,20 @@ import '../services/ads_service.dart';
 import '../services/audio_download_service.dart';
 import '../services/caption_draft_service.dart';
 import '../services/caption_service.dart';
+import '../services/caption_history_service.dart';
 import '../services/caption_styles.dart';
+import '../services/on_device_transcription_service.dart';
+import '../services/font_registry.dart';
 import '../services/coins_service.dart';
 import '../services/remote_config_service.dart';
+import '../services/translation_service.dart';
 import '../services/video_export_service.dart';
+import '../widgets/bottom_tool_row.dart';
 import '../widgets/caption_editor_widgets.dart';
 import '../widgets/help_whatsapp_button.dart';
 import '../widgets/styled_caption_text.dart';
 import 'caption_translator_screen.dart';
+import 'captions_history_screen.dart';
 
 /// AI Caption Generator (v1.0.3 batch 2, styles in v1.0.6, Caption
 /// Studio redesign v1.0.10): pick an audio or video file, transcribe
@@ -54,7 +61,18 @@ import 'caption_translator_screen.dart';
 class CaptionGeneratorScreen extends StatefulWidget {
   final CoinsService coins;
 
-  const CaptionGeneratorScreen({super.key, required this.coins});
+  /// Re-open a saved job from "My Captions" (v1.0.14): the segments
+  /// (and file name) are loaded instead of the auto-draft. Null =
+  /// normal fresh open.
+  final List<CaptionSegment>? initialSegments;
+  final String? initialFileName;
+
+  const CaptionGeneratorScreen({
+    super.key,
+    required this.coins,
+    this.initialSegments,
+    this.initialFileName,
+  });
 
   @override
   State<CaptionGeneratorScreen> createState() =>
@@ -69,9 +87,17 @@ class _CaptionGeneratorScreenState extends State<CaptionGeneratorScreen> {
   Duration? _duration;
   VideoSize? _videoSize;
   String _lang = 'ur';
+  // v1.0.14 — transcription engine: 'server' (50 coins/min, the
+  // default for long files) or 'ondevice' (free, offline, Whisper
+  // tiny downloads ~74 MB once). Server pricing is unchanged.
+  String _engine = 'server';
+  double? _modelDownloadProgress;
   bool _busy = false;
   bool _probing = false;
   bool _exporting = false;
+  // v1.0.14 — bottom tool row: style panel open in the fixed slot.
+  bool _stylePanelOpen = false;
+  double _exportProgress = 0;
   String? _message;
   TranscriptionResult? _result;
 
@@ -102,8 +128,10 @@ class _CaptionGeneratorScreenState extends State<CaptionGeneratorScreen> {
   Timer? _previewTimer;
   double _previewSeconds = 0;
 
-  int get _cost =>
-      CaptionService.costForDuration(_duration, widget.coins.coinsPerMinute);
+  int get _cost => _engine == 'ondevice'
+      ? 0
+      : CaptionService.costForDuration(
+          _duration, widget.coins.coinsPerMinute);
 
   bool get _isVideoFile =>
       _fileName != null && CaptionService.isVideoPath(_fileName!);
@@ -114,7 +142,16 @@ class _CaptionGeneratorScreenState extends State<CaptionGeneratorScreen> {
   @override
   void initState() {
     super.initState();
-    _restoreDraft();
+    final initial = widget.initialSegments;
+    if (initial != null && initial.isNotEmpty) {
+      // Re-opened from "My Captions": load the saved job, not the
+      // auto-draft (the source file may be gone from the phone).
+      _segments = List.of(initial);
+      _selectedIndex = 0;
+      _fileName = widget.initialFileName;
+    } else {
+      _restoreDraft();
+    }
   }
 
   @override
@@ -399,6 +436,7 @@ class _CaptionGeneratorScreenState extends State<CaptionGeneratorScreen> {
       final offered = CaptionFonts.forLang(_lang);
       if (offered.any((f) => f.id == preset.fontId)) {
         _font = CaptionFonts.byId(preset.fontId);
+        unawaited(FontRegistry.ensureLoaded(_font));
       }
     });
     _scheduleDraftSave();
@@ -514,6 +552,88 @@ class _CaptionGeneratorScreenState extends State<CaptionGeneratorScreen> {
     }
   }
 
+
+  /// Import captions from an SRT (or VTT) document — pasted text or
+  /// a picked file (v1.0.14). Reuses [TranslationService.parseSrt];
+  /// VTT works because its cues use the same timestamp shape (the
+  /// WEBVTT header line is stripped first). Imported lines keep
+  /// even-split timings (same limitation as Jaani Studio).
+  Future<void> _importSrt() async {
+    if (_busy) return;
+    final controller = TextEditingController();
+    final pasted = await showDialog<String>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('Import SRT / VTT'),
+        content: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              TextField(
+                controller: controller,
+                maxLines: 8,
+                minLines: 4,
+                decoration: const InputDecoration(
+                  hintText: 'Paste SRT or VTT captions here…',
+                  border: OutlineInputBorder(),
+                ),
+              ),
+              const SizedBox(height: 12),
+              OutlinedButton.icon(
+                onPressed: () async {
+                  final picked = await FilePicker.pickFile(
+                    type: FileType.custom,
+                    allowedExtensions: ['srt', 'vtt', 'txt'],
+                  );
+                  if (picked?.path != null) {
+                    final text = await File(picked!.path!).readAsString();
+                    if (context.mounted) {
+                      Navigator.of(context).pop(text);
+                    }
+                  }
+                },
+                icon: const Icon(Icons.attach_file),
+                label: const Text('Pick .srt / .vtt file'),
+              ),
+            ],
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(context).pop(),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            onPressed: () =>
+                Navigator.of(context).pop(controller.text),
+            child: const Text('Import'),
+          ),
+        ],
+      ),
+    );
+    controller.dispose();
+    if (pasted == null || pasted.trim().isEmpty || !mounted) return;
+    var text = pasted.trim();
+    if (text.toUpperCase().startsWith('WEBVTT')) {
+      final nl = text.indexOf('\n');
+      if (nl >= 0) text = text.substring(nl + 1).trim();
+    }
+    try {
+      final segments = TranslationService.parseSrt(text);
+      setState(() {
+        _segments = segments;
+        _selectedIndex = segments.isEmpty ? -1 : 0;
+        _undoStack.clear();
+        _redoStack.clear();
+        _message = 'Imported ${segments.length} caption lines.';
+      });
+      _startPreview();
+      _scheduleDraftSave();
+    } catch (e) {
+      if (mounted) setState(() => _message = 'Import failed: $e');
+    }
+  }
+
   Future<void> _transcribe() async {
     final file = _file;
     if (file == null || _busy) return;
@@ -529,12 +649,34 @@ class _CaptionGeneratorScreenState extends State<CaptionGeneratorScreen> {
       _message = null;
     });
     try {
-      final result = await CaptionService.transcribeCharged(
-        coins: widget.coins,
-        file: file,
-        lang: _lang,
-        duration: _duration,
-      );
+      final TranscriptionResult result;
+      if (_engine == 'ondevice') {
+        // Free on-device path: no coins are charged, no refund
+        // logic — the Whisper model downloads once (~74 MB).
+        final segments =
+            await OnDeviceTranscriptionService.transcribe(
+          file: file,
+          lang: _lang,
+          onModelDownloadProgress: (p) {
+            if (mounted) {
+              setState(() => _modelDownloadProgress = p);
+            }
+          },
+        );
+        if (mounted) setState(() => _modelDownloadProgress = null);
+        result = TranscriptionResult(
+          segments: segments,
+          srt: CaptionService.buildSrt(segments),
+          model: 'whisper-tiny-on-device',
+        );
+      } else {
+        result = await CaptionService.transcribeCharged(
+          coins: widget.coins,
+          file: file,
+          lang: _lang,
+          duration: _duration,
+        );
+      }
       if (!mounted) return;
       setState(() {
         _result = result;
@@ -671,6 +813,7 @@ class _CaptionGeneratorScreenState extends State<CaptionGeneratorScreen> {
     }
     setState(() {
       _exporting = true;
+      _exportProgress = 0;
       _message = null;
     });
     final unlock = await VideoExportService.requestUnlock();
@@ -687,13 +830,19 @@ class _CaptionGeneratorScreenState extends State<CaptionGeneratorScreen> {
       assContent: _assContent(),
       quality: _quality,
       baseName: _baseName(),
+      onProgress: (progress) {
+        if (mounted) setState(() => _exportProgress = progress);
+      },
     );
     if (!mounted) return;
     setState(() {
       _exporting = false;
+      _exportProgress = 0;
       _message = result.success
           ? 'Video saved to ${result.outputPath}'
-          : 'Video export failed: ${result.error}';
+          : result.cancelled
+              ? 'Video export cancelled — partial file deleted.'
+              : 'Video export failed: ${result.error}';
     });
   }
 
@@ -927,6 +1076,157 @@ class _CaptionGeneratorScreenState extends State<CaptionGeneratorScreen> {
     return '${m.toString().padLeft(2, '0')}:${s.toString().padLeft(2, '0')}';
   }
 
+
+  // ---- Bottom tool row (v1.0.14) ----
+  //
+  // The editor toolbar lives in the fixed 76 px row now (Style /
+  // Split / Merge / + Line / Translate / Undo / Redo) and the style
+  // panel lives in the fixed slot above it (keyboard-aware height).
+  // Both are the SAME widgets/callbacks as before — promoted out of
+  // the scroll, not rebuilt.
+
+  Widget _stylePanelWidget() {
+    return CaptionStylePanel(
+    lang: _lang,
+    style: _style,
+    onStyleSelected: (s) => setState(() {
+    _style = s;
+    _position = s.position;
+    _highlight = s.highlightColor;
+    _presetId = '';
+    // Urdu styles name their typeface (fontId) — switch
+    // to it and start its on-demand download.
+    if (s.fontId.isNotEmpty) {
+    _font = CaptionFonts.byId(s.fontId);
+    unawaited(FontRegistry.ensureLoaded(_font));
+    }
+    _scheduleDraftSave();
+    }),
+    presetId: _presetId,
+    onPresetSelected: _applyPreset,
+    position: _position,
+    onPositionChanged: (p) => setState(() {
+    _position = p;
+    _scheduleDraftSave();
+    }),
+    size: _size,
+    onSizeChanged: (s) => setState(() {
+    _size = s;
+    _scheduleDraftSave();
+    }),
+    highlight: _highlight,
+    onHighlightChanged: (c) => setState(() {
+    _highlight = c;
+    _scheduleDraftSave();
+    }),
+    font: _font,
+    onFontChanged: (f) => setState(() {
+    _font = f;
+    unawaited(FontRegistry.ensureLoaded(f));
+    _scheduleDraftSave();
+    }),
+    fxOutline: _fxOutline,
+    onOutlineChanged: (v) => setState(() {
+    _fxOutline = v;
+    _scheduleDraftSave();
+    }),
+    fxShadow: _fxShadow,
+    onShadowChanged: (v) => setState(() {
+    _fxShadow = v;
+    _scheduleDraftSave();
+    }),
+    fxBackground: _fxBackground,
+    onBackgroundChanged: (v) => setState(() {
+    _fxBackground = v;
+    _scheduleDraftSave();
+    }),
+    dualLanguage: _dualLanguage,
+    onDualChanged: (v) => setState(() {
+    _dualLanguage = v;
+    _scheduleDraftSave();
+    }),
+    );
+  }
+
+  Future<void> _openTranslator() async {
+                  // Back-flow (v1.0.14): the Translator pops the
+                  // translated list; it lands as the dual-language
+                  // second line on the original segments (word
+                  // timings kept — see TranslationService).
+                  final translated = await Navigator.of(context)
+                      .push<List<CaptionSegment>>(
+                    MaterialPageRoute(
+                      builder: (_) => CaptionTranslatorScreen(
+                        coins: widget.coins,
+                        segments: _segments,
+                        sourceLang: _lang,
+                        mediaDuration: _duration,
+                        fileName: _fileName,
+                      ),
+                    ),
+                  );
+                  if (translated == null ||
+                      translated.length != _segments.length ||
+                      !mounted) {
+                    return;
+                  }
+                  setState(() {
+                    _segments = [
+                      for (var i = 0; i < _segments.length; i++)
+                        _segments[i].copyWith(
+                          translation: translated[i].text,
+                        ),
+                    ];
+                    _dualLanguage = true;
+                  });
+                  _scheduleDraftSave();
+  }
+
+  Widget _captionToolRow() {
+    return BottomToolRow(
+      selectedIndex: _stylePanelOpen ? 0 : null,
+      items: [
+        BottomToolItem(
+          icon: Icons.style,
+          label: 'Style',
+          onTap: () => setState(() => _stylePanelOpen = !_stylePanelOpen),
+        ),
+        BottomToolItem(
+          icon: Icons.call_split,
+          label: 'Split',
+          onTap: _splitSelected,
+        ),
+        BottomToolItem(
+          icon: Icons.merge_type,
+          label: 'Merge',
+          onTap: _mergeSelected,
+        ),
+        BottomToolItem(
+          icon: Icons.add,
+          label: '+ Line',
+          onTap: _addManualLine,
+        ),
+        BottomToolItem(
+          icon: Icons.translate,
+          label: 'Translate',
+          onTap: _openTranslator,
+        ),
+        BottomToolItem(
+          icon: Icons.undo,
+          label: 'Undo',
+          onTap: _undo,
+          enabled: _undoStack.isNotEmpty,
+        ),
+        BottomToolItem(
+          icon: Icons.redo,
+          label: 'Redo',
+          onTap: _redo,
+          enabled: _redoStack.isNotEmpty,
+        ),
+      ],
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final locale = Localizations.localeOf(context);
@@ -958,7 +1258,10 @@ class _CaptionGeneratorScreenState extends State<CaptionGeneratorScreen> {
           ),
         ],
       ),
-      body: SingleChildScrollView(
+      body: Column(
+        children: [
+          Expanded(
+            child: SingleChildScrollView(
         padding: const EdgeInsets.all(16),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -1007,6 +1310,23 @@ class _CaptionGeneratorScreenState extends State<CaptionGeneratorScreen> {
               icon: const Icon(Icons.attach_file),
               label: const Text('Pick audio or video file'),
             ),
+            const SizedBox(height: 8),
+            OutlinedButton.icon(
+              onPressed: _busy ? null : _importSrt,
+              icon: const Icon(Icons.subtitles),
+              label: const Text('Import SRT / VTT instead'),
+            ),
+            const SizedBox(height: 8),
+            OutlinedButton.icon(
+              onPressed: () => Navigator.of(context).push(
+                MaterialPageRoute(
+                  builder: (_) =>
+                      CaptionsHistoryScreen(coins: widget.coins),
+                ),
+              ),
+              icon: const Icon(Icons.history),
+              label: const Text('My Captions'),
+            ),
             if (_fileName != null) ...[
               const SizedBox(height: 12),
               Card(
@@ -1023,6 +1343,43 @@ class _CaptionGeneratorScreenState extends State<CaptionGeneratorScreen> {
                   ),
                 ),
               ),
+              const SizedBox(height: 12),
+              // Engine picker (v1.0.14): server (50 coins/min) or
+              // on-device Whisper (free, offline, ~74 MB first use).
+              SegmentedButton<String>(
+                segments: const [
+                  ButtonSegment(
+                    value: 'server',
+                    label: Text('Server (50 coins/min)'),
+                  ),
+                  ButtonSegment(
+                    value: 'ondevice',
+                    label: Text('On-device (free, offline)'),
+                  ),
+                ],
+                selected: {_engine},
+                onSelectionChanged: _busy
+                    ? null
+                    : (v) => setState(() => _engine = v.first),
+              ),
+              if (_engine == 'ondevice') ...[
+                const SizedBox(height: 6),
+                const Text(
+                  'On-device Whisper transcribes free, offline — the '
+                  'tiny model (~74 MB) downloads once on first use.',
+                  style: TextStyle(color: Colors.grey, fontSize: 12),
+                ),
+              ],
+              if (_modelDownloadProgress != null) ...[
+                const SizedBox(height: 8),
+                LinearProgressIndicator(value: _modelDownloadProgress),
+                const SizedBox(height: 4),
+                Text(
+                  'Downloading Whisper model… '
+                  '${(_modelDownloadProgress! * 100).round()}%',
+                  style: const TextStyle(color: Colors.grey, fontSize: 12),
+                ),
+              ],
               const SizedBox(height: 12),
               ElevatedButton.icon(
                 onPressed: _busy ? null : _transcribe,
@@ -1098,61 +1455,6 @@ class _CaptionGeneratorScreenState extends State<CaptionGeneratorScreen> {
                 ),
               ),
               const SizedBox(height: 16),
-              // Style panel (dark editor look, mockup v3): visible as
-              // soon as a file is picked — not only after a result.
-              CaptionStylePanel(
-                lang: _lang,
-                style: _style,
-                onStyleSelected: (s) => setState(() {
-                  _style = s;
-                  _position = s.position;
-                  _highlight = s.highlightColor;
-                  _presetId = '';
-                  _scheduleDraftSave();
-                }),
-                presetId: _presetId,
-                onPresetSelected: _applyPreset,
-                position: _position,
-                onPositionChanged: (p) => setState(() {
-                  _position = p;
-                  _scheduleDraftSave();
-                }),
-                size: _size,
-                onSizeChanged: (s) => setState(() {
-                  _size = s;
-                  _scheduleDraftSave();
-                }),
-                highlight: _highlight,
-                onHighlightChanged: (c) => setState(() {
-                  _highlight = c;
-                  _scheduleDraftSave();
-                }),
-                font: _font,
-                onFontChanged: (f) => setState(() {
-                  _font = f;
-                  _scheduleDraftSave();
-                }),
-                fxOutline: _fxOutline,
-                onOutlineChanged: (v) => setState(() {
-                  _fxOutline = v;
-                  _scheduleDraftSave();
-                }),
-                fxShadow: _fxShadow,
-                onShadowChanged: (v) => setState(() {
-                  _fxShadow = v;
-                  _scheduleDraftSave();
-                }),
-                fxBackground: _fxBackground,
-                onBackgroundChanged: (v) => setState(() {
-                  _fxBackground = v;
-                  _scheduleDraftSave();
-                }),
-                dualLanguage: _dualLanguage,
-                onDualChanged: (v) => setState(() {
-                  _dualLanguage = v;
-                  _scheduleDraftSave();
-                }),
-              ),
             ],
             if (_message != null) ...[
               const SizedBox(height: 12),
@@ -1160,29 +1462,6 @@ class _CaptionGeneratorScreenState extends State<CaptionGeneratorScreen> {
             ],
             if (_segments.isNotEmpty) ...[
               const SizedBox(height: 16),
-              // Editor toolbar (dark, mockup v3).
-              CaptionEditorToolbar(
-                total: _duration ?? Duration.zero,
-                canUndo: _undoStack.isNotEmpty,
-                canRedo: _redoStack.isNotEmpty,
-                onSplit: _splitSelected,
-                onMerge: _mergeSelected,
-                onAddLine: _addManualLine,
-                onUndo: _undo,
-                onRedo: _redo,
-                onTranslate: () => Navigator.of(context).push(
-                  MaterialPageRoute(
-                    builder: (_) => CaptionTranslatorScreen(
-                      coins: widget.coins,
-                      segments: _segments,
-                      sourceLang: _lang,
-                      mediaDuration: _duration,
-                      fileName: _fileName,
-                    ),
-                  ),
-                ),
-              ),
-              const SizedBox(height: 12),
               // Timeline strip + selected-line editor (dark).
               CaptionTimelineStrip(
                 segments: _segments,
@@ -1236,10 +1515,20 @@ class _CaptionGeneratorScreenState extends State<CaptionGeneratorScreen> {
                       style: Theme.of(context).textTheme.titleMedium,
                     ),
                   ),
+                  IconButton(
+                    onPressed: _saveToHistory,
+                    icon: const Icon(Icons.save_alt, size: 20),
+                    tooltip: 'Save to history',
+                  ),
                   TextButton.icon(
                     onPressed: _copyCaptions,
                     icon: const Icon(Icons.copy, size: 18),
                     label: const Text('Copy'),
+                  ),
+                  TextButton.icon(
+                    onPressed: _shareCaptions,
+                    icon: const Icon(Icons.share, size: 18),
+                    label: const Text('Share'),
                   ),
                   FilledButton.icon(
                     onPressed: () => _showExportSheet(),
@@ -1347,6 +1636,31 @@ class _CaptionGeneratorScreenState extends State<CaptionGeneratorScreen> {
                     padding: const EdgeInsets.symmetric(vertical: 14),
                   ),
                 ),
+                if (_exporting) ...[
+                  const SizedBox(height: 12),
+                  LinearProgressIndicator(value: _exportProgress),
+                  const SizedBox(height: 6),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: Text(
+                          'Exporting video… '
+                          '${(_exportProgress * 100).round()}%',
+                          style: const TextStyle(color: Colors.grey),
+                        ),
+                      ),
+                      TextButton.icon(
+                        onPressed: () {
+                          // Cancel the ffmpeg run; the service deletes
+                          // the partial output and reports cancelled.
+                          VideoExportService.cancel();
+                        },
+                        icon: const Icon(Icons.cancel, size: 18),
+                        label: const Text('Cancel'),
+                      ),
+                    ],
+                  ),
+                ],
               ],
               const SizedBox(height: 6),
               Text(
@@ -1362,9 +1676,95 @@ class _CaptionGeneratorScreenState extends State<CaptionGeneratorScreen> {
               HelpWhatsAppRow(lang: _lang),
             ],
           ],
-        ),
+            ),
+          ),
+          ),
+          // Style panel slot (v1.0.14): fixed keyboard-aware height
+          // above the tool row; the panel scrolls internally.
+          if (_stylePanelOpen && _fileName != null)
+            SizedBox(
+              height: lowerZoneHeight(context),
+              child: Container(
+                decoration: BoxDecoration(
+                  color: Theme.of(context).cardColor,
+                  border: Border(
+                    top: BorderSide(color: Colors.grey.shade300),
+                  ),
+                ),
+                child: Column(
+                  children: [
+                    BottomToolPanelHeader(
+                      title: 'Style',
+                      onClose: () =>
+                          setState(() => _stylePanelOpen = false),
+                    ),
+                    Expanded(
+                      child: SingleChildScrollView(
+                        child: _stylePanelWidget(),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+        ],
       ),
-      bottomNavigationBar: const UnityBannerAdWidget(zone: 'tools'),
+      // Fixed tool row replaces the Unity banner as
+      // bottomNavigationBar once captions exist (banner stays on
+      // Home only); before that the banner still shows.
+      bottomNavigationBar: _segments.isNotEmpty
+          ? _captionToolRow()
+          : const UnityBannerAdWidget(zone: 'tools'),
+    );
+  }
+
+
+  /// Share the captions via the system share sheet (v1.0.14) —
+  /// SRT or VTT text, same content as the file exports. Uses the
+  /// share_plus 13.x API already in the app.
+  Future<void> _shareCaptions() async {
+    if (_segments.isEmpty) return;
+    final choice = await showDialog<String>(
+      context: context,
+      builder: (context) => SimpleDialog(
+        title: const Text('Share captions as'),
+        children: [
+          SimpleDialogOption(
+            onPressed: () => Navigator.of(context).pop('srt'),
+            child: const Text('SRT'),
+          ),
+          SimpleDialogOption(
+            onPressed: () => Navigator.of(context).pop('vtt'),
+            child: const Text('VTT'),
+          ),
+        ],
+      ),
+    );
+    if (choice == null || !mounted) return;
+    final text = choice == 'vtt'
+        ? CaptionService.buildVtt(_segments, dualLanguage: _dualLanguage)
+        : CaptionService.buildSrt(_segments);
+    await SharePlus.instance.share(
+      ShareParams(text: text, subject: '${_baseName()}.$choice'),
+    );
+  }
+
+
+  /// Save this job to "My Captions" (v1.0.14) — explicit, per
+  /// completed job. The auto-draft is untouched.
+  Future<void> _saveToHistory() async {
+    if (_segments.isEmpty) return;
+    await CaptionHistoryService.saveEntry(
+      fileName: _fileName ?? 'captions',
+      screenKey: 'caption_generator',
+      lang: _lang,
+      styleId: _style.id,
+      dualLanguage: _dualLanguage,
+      segments: _segments,
+    );
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      const SnackBar(content: Text('Saved to My Captions.')),
     );
   }
 

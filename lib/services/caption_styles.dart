@@ -80,6 +80,11 @@ class CaptionStyle {
   /// Default on-screen position.
   final CaptionPosition position;
 
+  /// Typeface id for this style (see [CaptionFonts]); '' = the
+  /// caller's current font. Urdu styles name their font here so a
+  /// preset/style pick also switches the typeface.
+  final String fontId;
+
   /// Scale of the highlighted word (Spotlight = 1.25).
   final double highlightScale;
 
@@ -100,6 +105,7 @@ class CaptionStyle {
     required this.fontSizePt,
     required this.position,
     this.highlightScale = 1.0,
+    this.fontId = '',
   });
 }
 
@@ -114,6 +120,7 @@ class CaptionStyles {
   static const int red = 0xFFEF0017; // Nigraan red
   static const int blue = 0xFF3D5AFE; // Nigraan ticker blue
   static const int cyan = 0xFF00E5FF;
+  static const int gold = 0xFFFFD76A; // Urdu styles (ported from Jaani)
 
   /// Highlight colour choices offered in the style controls.
   static const List<int> highlightChoices = [
@@ -261,6 +268,63 @@ class CaptionStyles {
       fontSizePx: 14,
       fontSizePt: 36,
       position: CaptionPosition.bottom,
+    ),
+    // ---- Urdu styles (v1.0.14, ported verbatim from Jaani Studio
+    // caption_styles.dart:283-335) — ids identical so drafts stay
+    // compatible. Appended after the original 11: no existing id,
+    // order or default changed (nigraan is still first).
+    CaptionStyle(
+      id: 'urdu_nastaleeq_classic',
+      nameEn: 'Urdu Nastaleeq Classic',
+      nameUr: 'اردو نستعلیق کلاسک',
+      animation: CaptionAnimation.karaoke,
+      textColor: white,
+      highlightColor: green,
+      shadow: true,
+      fontSizePx: 22,
+      fontSizePt: 52,
+      position: CaptionPosition.bottom,
+      fontId: 'noto_nastaliq_urdu',
+    ),
+    CaptionStyle(
+      id: 'urdu_naskh_bold',
+      nameEn: 'Urdu Naskh Bold',
+      nameUr: 'اردو نسخ بولڈ',
+      animation: CaptionAnimation.karaoke,
+      textColor: white,
+      highlightColor: yellow,
+      outline: true,
+      fontSizePx: 24,
+      fontSizePt: 56,
+      position: CaptionPosition.bottom,
+      fontId: 'noto_naskh_arabic',
+    ),
+    CaptionStyle(
+      id: 'urdu_kasheeda_gold',
+      nameEn: 'Urdu Kasheeda Gold',
+      nameUr: 'اردو کشیدہ گولڈ',
+      animation: CaptionAnimation.karaoke,
+      textColor: white,
+      highlightColor: gold,
+      shadow: true,
+      fontSizePx: 24,
+      fontSizePt: 56,
+      position: CaptionPosition.bottom,
+      fontId: 'jameel_kasheeda',
+    ),
+    CaptionStyle(
+      id: 'urdu_gulzar_headline',
+      nameEn: 'Urdu Gulzar Headline',
+      nameUr: 'اردو گلزار ہیڈ لائن',
+      animation: CaptionAnimation.pop,
+      textColor: white,
+      highlightColor: gold,
+      outline: true,
+      shadow: true,
+      fontSizePx: 28,
+      fontSizePt: 60,
+      position: CaptionPosition.middle,
+      fontId: 'gulzar',
     ),
   ];
 
@@ -415,6 +479,37 @@ class CaptionFonts {
     isUrdu: false,
   );
 
+  // ---- Urdu registry fonts (v1.0.14, ported from Jaani Studio) ----
+  // Same typefaces as UrduFonts in Jaani's font_registry.dart (ids
+  // match the registry). They load ON DEMAND via google_fonts
+  // (download + cache, see font_registry.dart) — they are NOT
+  // bundled in the APK. `family` is the family label the registry
+  // registers / the ASS export writes. When a family has not been
+  // loaded yet, the preview falls back to the system font.
+  static const CaptionFont notoNastaliq = CaptionFont(
+    id: 'noto_nastaliq_urdu',
+    nameEn: 'Noto Nastaliq Urdu',
+    nameUr: 'نوٹو نستعلیق اردو',
+    family: 'Noto Nastaliq Urdu',
+    isUrdu: true,
+  );
+
+  static const CaptionFont gulzar = CaptionFont(
+    id: 'gulzar',
+    nameEn: 'Gulzar',
+    nameUr: 'گلزار',
+    family: 'Gulzar',
+    isUrdu: true,
+  );
+
+  static const CaptionFont notoNaskh = CaptionFont(
+    id: 'noto_naskh_arabic',
+    nameEn: 'Noto Naskh Arabic',
+    nameUr: 'نوٹو نسخ عربی',
+    family: 'Noto Naskh Arabic',
+    isUrdu: true,
+  );
+
   static const List<CaptionFont> all = [
     system,
     jameelKasheeda,
@@ -422,6 +517,9 @@ class CaptionFonts {
     anton,
     montserrat,
     poppins,
+    notoNastaliq,
+    gulzar,
+    notoNaskh,
   ];
 
   static CaptionFont byId(String id) =>
@@ -430,7 +528,7 @@ class CaptionFonts {
   /// Fonts offered for a language: Urdu gets Jameel Noori first
   /// (the house font), English gets the display fonts first.
   static List<CaptionFont> forLang(String lang) => lang == 'ur'
-      ? const [jameelKasheeda, system]
+      ? const [jameelKasheeda, notoNastaliq, gulzar, notoNaskh, system]
       : const [system, bebas, anton, montserrat, poppins];
 }
 
@@ -512,10 +610,44 @@ class CaptionPresets {
     background: false,
   );
 
+  /// Urdu Nastaleeq Classic: karaoke Urdu captions in Noto Nastaliq,
+  /// green spoken word, bottom (v1.0.14 Urdu styles, ported from Jaani).
+  static const CaptionPreset urduNastaleeq = CaptionPreset(
+    id: 'urdu_nastaleeq',
+    nameEn: 'Urdu Nastaleeq',
+    nameUr: 'اردو نستعلیق',
+    styleId: 'urdu_nastaleeq_classic',
+    position: CaptionPosition.bottom,
+    size: CaptionSize.medium,
+    fontId: 'noto_nastaliq_urdu',
+    highlightColor: CaptionStyles.green,
+    outline: false,
+    shadow: true,
+    background: false,
+  );
+
+  /// Urdu Kasheeda Gold: the house Kasheeda font with the gold
+  /// spoken word (v1.0.14 Urdu styles, ported from Jaani).
+  static const CaptionPreset urduKasheedaGold = CaptionPreset(
+    id: 'urdu_kasheeda_gold',
+    nameEn: 'Urdu Kasheeda Gold',
+    nameUr: 'اردو کشیدہ گولڈ',
+    styleId: 'urdu_kasheeda_gold',
+    position: CaptionPosition.bottom,
+    size: CaptionSize.medium,
+    fontId: 'jameel_kasheeda',
+    highlightColor: CaptionStyles.gold,
+    outline: true,
+    shadow: true,
+    background: false,
+  );
+
   static const List<CaptionPreset> all = [
     nigraanNews,
     tiktokBold,
     clean,
+    urduNastaleeq,
+    urduKasheedaGold,
   ];
 
   static CaptionPreset byId(String id) =>

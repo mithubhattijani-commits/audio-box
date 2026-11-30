@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'dart:io';
 
 import 'package:flutter/material.dart';
@@ -6,6 +8,7 @@ import 'package:share_plus/share_plus.dart';
 
 import '../models/audio_item.dart';
 import 'ads_service.dart';
+import 'referral_service.dart';
 import 'remote_config_service.dart';
 
 /// Download / share for a saved audio file.
@@ -38,6 +41,10 @@ class AudioDownloadService {
     final loaded = await UnityAdsService.loadRewardedAd();
     if (!loaded) return true; // No ad available — deliver anyway.
     final result = await UnityAdsService.showRewardedAd();
+    if (result == UnityAdResult.completed) {
+      // First-ad hook (v1.0.14 Share & Earn).
+      unawaited(ReferralService.instance.noteAdWatched());
+    }
     if (result != UnityAdResult.completed) {
       if (!context.mounted) return false;
       ScaffoldMessenger.of(context).showSnackBar(

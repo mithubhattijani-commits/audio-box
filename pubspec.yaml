@@ -2,7 +2,7 @@ name: audio_box
 description: "Magic Box From Jaani — text-to-speech studio by Nigraan TV. Type text, get audio (Gemini + Edge voices), earn coins by watching Unity rewarded ads."
 publish_to: 'none'
 
-version: 1.0.13+14
+version: 1.0.14+15
 
 environment:
   sdk: ^3.13.7
@@ -60,6 +60,15 @@ dependencies:
   # fork (the original ffmpeg_kit_flutter is abandoned). minSdk 24,
   # which Flutter 3.47.8 already sets via flutter.minSdkVersion.
   ffmpeg_kit_flutter_new: ^4.6.8
+  # On-device transcription (v1.0.14): Whisper tiny via whisper.cpp —
+  # same plugin Jaani Studio ships (whisper_ggml_plus, FFmpeg-free
+  # fork). Free/open-source (MIT/BSD); model ggml-tiny.bin (~75 MB)
+  # downloads once from Hugging Face, on-device, 0 coins per use.
+  whisper_ggml_plus: ^1.5.0
+  # On-demand Urdu fonts (v1.0.14): Noto Nastaliq Urdu, Gulzar,
+  # Noto Naskh Arabic — downloaded at runtime via google_fonts
+  # (OFL fonts), never bundled, so the APK stays small.
+  google_fonts: ^6.3.1
 
 dev_dependencies:
   flutter_test:

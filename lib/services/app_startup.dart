@@ -4,6 +4,7 @@ import 'ads_service.dart';
 import 'app_open_ad_service.dart';
 import 'google_auth_service.dart';
 import 'launcher_icon_service.dart';
+import 'referral_service.dart';
 import 'remote_config_service.dart';
 import 'supabase_service.dart';
 
@@ -81,6 +82,9 @@ class AppStartup {
     // immediately after it. Fire-and-forget: never blocks the splash,
     // and a failed load just means no ad this launch (fail-soft).
     AppOpenAdService.preload();
+    // Share & Earn (v1.0.14): backgrounded, never blocks startup.
+    // Runs after Supabase/Unity/Coins init above.
+    unawaited(ReferralService.instance.init());
     report(0.80, 'Almost ready...');
 
     // Minimum splash time so the picture and the 1-100 count are

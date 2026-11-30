@@ -13,6 +13,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import '../models/audio_item.dart';
 import 'ads_service.dart';
+import 'referral_service.dart';
 import 'audio_download_service.dart';
 import 'remote_config_service.dart';
 
@@ -611,7 +612,11 @@ class AudioConvertService {
     final loaded = await UnityAdsService.loadRewardedAd();
     if (!loaded) return true; // No ad available — run anyway.
     final result = await UnityAdsService.showRewardedAd();
-    if (result == UnityAdResult.completed) return true;
+    if (result == UnityAdResult.completed) {
+      // First-ad hook (v1.0.14 Share & Earn).
+      unawaited(ReferralService.instance.noteAdWatched());
+      return true;
+    }
     if (result == UnityAdResult.skipped) {
       if (context.mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
