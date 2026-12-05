@@ -24,12 +24,16 @@ import '../widgets/help_whatsapp_button.dart';
 /// - Without segments: paste SRT text or pick an .srt file, and the
 ///   screen parses it into timed segments itself.
 ///
-/// Cost: 25 coins per started minute of media (same rounding as
-/// captions), charged BEFORE translating and refunded in full when
-/// translation fails. The language models download once on first use
-/// (about 30 MB per language, mobile data allowed); after that the
-/// translation works offline. Export: translated SRT + styled ASS
-/// (same ad gate as other caption downloads).
+/// Cost: translation is 25 coins per started minute of media,
+/// charged BEFORE translating and refunded in full when translation
+/// fails. This is separate from caption generation (100 coins per
+/// file/video) and burn-in (10 coins per started minute). Choosing
+/// a Pro style for the translated ASS export costs 50 extra coins
+/// once for this translated project; later Pro style changes on the
+/// same project are free. The language models download once on
+/// first use (about 30 MB per language, mobile data allowed); after
+/// that the translation works offline. Export: translated SRT +
+/// styled ASS (same ad gate as other caption downloads).
 class CaptionTranslatorScreen extends StatefulWidget {
   final CoinsService coins;
 
@@ -73,6 +77,8 @@ class _CaptionTranslatorScreenState extends State<CaptionTranslatorScreen> {
   int _total = 0;
 
   CaptionStyle _style = CaptionStyles.all.first;
+  bool _proUnlocked = false;
+  bool _proUnlockBusy = false;
 
   String get _targetLang => _sourceLang == 'ur' ? 'en' : 'ur';
 
@@ -83,9 +89,7 @@ class _CaptionTranslatorScreenState extends State<CaptionTranslatorScreen> {
   Duration? get _duration {
     if (widget.mediaDuration != null) return widget.mediaDuration;
     if (_segments.isEmpty) return null;
-    return Duration(
-      milliseconds: (_segments.last.end * 1000).round(),
-    );
+    return Duration(milliseconds: (_segments.last.end * 1000).round());
   }
 
   int get _cost => TranslationService.costForDuration(_duration);
@@ -127,6 +131,8 @@ class _CaptionTranslatorScreenState extends State<CaptionTranslatorScreen> {
         _segments = segments;
         _translated = [];
         _message = null;
+        _style = CaptionStyles.all.first;
+        _proUnlocked = false;
       });
     } catch (e) {
       setState(() => _message = e.toString());
@@ -136,9 +142,11 @@ class _CaptionTranslatorScreenState extends State<CaptionTranslatorScreen> {
   Future<void> _translate() async {
     if (_segments.isEmpty || _busy) return;
     if (!widget.coins.canAfford(_cost)) {
-      setState(() => _message =
-          'Not enough coins — translation costs $_cost coins. '
-          'Open the Coins tab to earn more.');
+      setState(
+        () => _message =
+            'Not enough coins — translation costs $_cost coins. '
+            'Open the Coins tab to earn more.',
+      );
       return;
     }
     setState(() {
@@ -169,12 +177,15 @@ class _CaptionTranslatorScreenState extends State<CaptionTranslatorScreen> {
         _translated = translated;
         _status = null;
         _style = CaptionStyles.all.first;
+        _proUnlocked = false;
       });
     } on InsufficientCoinsException {
       if (!mounted) return;
-      setState(() => _message =
-          'Not enough coins — translation costs $_cost coins. '
-          'Open the Coins tab to earn more.');
+      setState(
+        () => _message =
+            'Not enough coins — translation costs $_cost coins. '
+            'Open the Coins tab to earn more.',
+      );
     } catch (e) {
       if (!mounted) return;
       setState(() => _message = 'Translation failed: $e');
@@ -184,6 +195,79 @@ class _CaptionTranslatorScreenState extends State<CaptionTranslatorScreen> {
           _busy = false;
           _status = null;
         });
+      }
+    }
+  }
+
+  /// Applies a caption style to the translated project.
+  ///
+  /// Free styles apply immediately. The first Pro style asks for
+  /// confirmation and charges [CaptionPricing.proStyleCoins] once;
+  /// after that, every Pro style change on this translated project
+  /// is free. [_proUnlockBusy] is set synchronously before the
+  /// dialog opens, so a double tap cannot open two confirmations or
+  /// charge twice. If the balance is too low, the Pro style is not
+  /// applied.
+  Future<void> _selectStyle(CaptionStyle style) async {
+    if (_busy || _proUnlockBusy) return;
+    if (!style.requiresPro || _proUnlocked) {
+      setState(() {
+        _style = style;
+        _message = null;
+      });
+      return;
+    }
+
+    setState(() {
+      _proUnlockBusy = true;
+      _message = null;
+    });
+    try {
+      final confirmed = await showDialog<bool>(
+        context: context,
+        builder: (context) => AlertDialog(
+          title: const Text('Pro style'),
+          content: Text(
+            'Pro style is ${CaptionPricing.proStyleCoins} extra coins '
+            'once for this translated project. After that, other Pro '
+            'styles on this project are free.',
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(context).pop(false),
+              child: const Text('Cancel'),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.of(context).pop(true),
+              child: Text('Use Pro — ${CaptionPricing.proStyleCoins} coins'),
+            ),
+          ],
+        ),
+      );
+      if (confirmed != true || !mounted) return;
+
+      final spent = await widget.coins.spend(
+        CaptionPricing.proStyleCoins,
+        reason: 'caption_pro_style',
+      );
+      if (!mounted) return;
+      setState(() {
+        if (spent) {
+          _proUnlocked = true;
+          _style = style;
+          _message = null;
+        } else {
+          _message =
+              'Not enough coins — Pro style costs '
+              '${CaptionPricing.proStyleCoins} coins. '
+              'Open the Coins tab to earn more.';
+        }
+      });
+    } finally {
+      if (mounted) {
+        setState(() => _proUnlockBusy = false);
+      } else {
+        _proUnlockBusy = false;
       }
     }
   }
@@ -207,8 +291,7 @@ class _CaptionTranslatorScreenState extends State<CaptionTranslatorScreen> {
             child: const Text('Cancel'),
           ),
           FilledButton(
-            onPressed: () =>
-                Navigator.of(context).pop(controller.text.trim()),
+            onPressed: () => Navigator.of(context).pop(controller.text.trim()),
             child: const Text('Save'),
           ),
         ],
@@ -240,8 +323,9 @@ class _CaptionTranslatorScreenState extends State<CaptionTranslatorScreen> {
   String _exportBaseName() {
     final name = widget.fileName;
     if (name == null || name.isEmpty) return 'captions-$_targetLang';
-    final base =
-        name.contains('.') ? name.substring(0, name.lastIndexOf('.')) : name;
+    final base = name.contains('.')
+        ? name.substring(0, name.lastIndexOf('.'))
+        : name;
     return '$base-$_targetLang';
   }
 
@@ -256,7 +340,14 @@ class _CaptionTranslatorScreenState extends State<CaptionTranslatorScreen> {
   }
 
   Future<void> _saveAss() async {
-    if (_translated.isEmpty) return;
+    if (_translated.isEmpty || _proUnlockBusy) return;
+    if (_style.requiresPro && !_proUnlocked) {
+      setState(
+        () => _message =
+            'Unlock the Pro style before exporting the styled ASS file.',
+      );
+      return;
+    }
     await AudioDownloadService.downloadBytesWithAds(
       context,
       adsRequired: RemoteConfigService.instance.config.downloadAdsRequired,
@@ -281,9 +372,7 @@ class _CaptionTranslatorScreenState extends State<CaptionTranslatorScreen> {
     return Scaffold(
       appBar: AppBar(
         title: Text(
-          locale.languageCode == 'ur'
-              ? 'کیپشن مترجم'
-              : 'Caption Translator',
+          locale.languageCode == 'ur' ? 'کیپشن مترجم' : 'Caption Translator',
         ),
       ),
       body: SingleChildScrollView(
@@ -310,10 +399,14 @@ class _CaptionTranslatorScreenState extends State<CaptionTranslatorScreen> {
                     ButtonSegment(value: 'en', label: Text('EN → اردو')),
                   ],
                   selected: {_sourceLang},
-                  onSelectionChanged: (s) => setState(() {
-                    _sourceLang = s.first;
-                    _translated = [];
-                  }),
+                  onSelectionChanged: _proUnlockBusy
+                      ? null
+                      : (s) => setState(() {
+                          _sourceLang = s.first;
+                          _translated = [];
+                          _style = CaptionStyles.all.first;
+                          _proUnlocked = false;
+                        }),
                 ),
               ],
             ),
@@ -368,12 +461,14 @@ class _CaptionTranslatorScreenState extends State<CaptionTranslatorScreen> {
                   trailing: IconButton(
                     icon: const Icon(Icons.close),
                     tooltip: 'Clear',
-                    onPressed: _busy
+                    onPressed: (_busy || _proUnlockBusy)
                         ? null
                         : () => setState(() {
-                              _segments = [];
-                              _translated = [];
-                            }),
+                            _segments = [];
+                            _translated = [];
+                            _style = CaptionStyles.all.first;
+                            _proUnlocked = false;
+                          }),
                   ),
                 ),
               ),
@@ -394,15 +489,13 @@ class _CaptionTranslatorScreenState extends State<CaptionTranslatorScreen> {
                   _busy
                       ? 'Translating…'
                       : translatedReady
-                          ? 'Translated'
-                          : 'Translate ($_cost coins)',
+                      ? 'Translated'
+                      : 'Translate ($_cost coins)',
                 ),
               ),
               if (_busy && _total > 0) ...[
                 const SizedBox(height: 12),
-                LinearProgressIndicator(
-                  value: _done / _total,
-                ),
+                LinearProgressIndicator(value: _done / _total),
               ],
               if (_status != null) ...[
                 const SizedBox(height: 8),
@@ -418,7 +511,8 @@ class _CaptionTranslatorScreenState extends State<CaptionTranslatorScreen> {
               CaptionStylePicker(
                 selected: _style,
                 lang: _targetLang,
-                onStyleSelected: (s) => setState(() => _style = s),
+                proUnlocked: _proUnlocked,
+                onStyleSelected: _selectStyle,
               ),
               const SizedBox(height: 12),
               Row(
@@ -440,7 +534,7 @@ class _CaptionTranslatorScreenState extends State<CaptionTranslatorScreen> {
                     label: const Text('Save SRT'),
                   ),
                   TextButton.icon(
-                    onPressed: _saveAss,
+                    onPressed: _proUnlockBusy ? null : _saveAss,
                     icon: const Icon(Icons.style, size: 18),
                     label: const Text('Save ASS'),
                   ),
@@ -453,7 +547,9 @@ class _CaptionTranslatorScreenState extends State<CaptionTranslatorScreen> {
               // second line on the original segments.
               if (widget.segments != null) ...[
                 FilledButton.icon(
-                  onPressed: () => Navigator.of(context).pop(_translated),
+                  onPressed: _proUnlockBusy
+                      ? null
+                      : () => Navigator.of(context).pop(_translated),
                   icon: const Icon(Icons.check),
                   label: const Text(
                     'Apply as dual-language in the caption editor',

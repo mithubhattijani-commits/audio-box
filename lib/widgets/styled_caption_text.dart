@@ -43,6 +43,10 @@ class StyledCaptionText extends StatelessWidget {
   final bool? shadow;
   final bool? background;
 
+  /// Independent animation choice from the Animation tool. Null =
+  /// the style's own animation.
+  final CaptionAnimation? animationOverride;
+
   const StyledCaptionText({
     super.key,
     required this.text,
@@ -58,26 +62,22 @@ class StyledCaptionText extends StatelessWidget {
     this.outline,
     this.shadow,
     this.background,
+    this.animationOverride,
   });
 
-  double get _fontSize =>
-      style.fontSizePx * CaptionStyles.sizeScale(size);
+  double get _fontSize => style.fontSizePx * CaptionStyles.sizeScale(size);
+
+  CaptionAnimation get _animation => animationOverride ?? style.animation;
 
   bool get _useOutline => outline ?? style.outline;
   bool get _useShadow => shadow ?? style.shadow;
-  bool get _useBackground =>
-      background ?? (style.backgroundColor != 0);
+  bool get _useBackground => background ?? (style.backgroundColor != 0);
 
   int _activeIndex() {
     final w = words;
     if (w != null && w.isNotEmpty) {
       return CaptionService.activeWordIndexOf(
-        CaptionSegment(
-          start: start,
-          end: end,
-          text: text,
-          words: w,
-        ),
+        CaptionSegment(start: start, end: end, text: text, words: w),
         positionSeconds,
       );
     }
@@ -95,6 +95,7 @@ class StyledCaptionText extends StatelessWidget {
       fontSize: _fontSize * (active ? style.highlightScale : 1.0),
       fontWeight: style.bold ? FontWeight.w800 : FontWeight.w400,
       color: Color(active ? highlightColor : style.textColor),
+      letterSpacing: style.letterSpacing,
     );
     final shadows = <Shadow>[];
     if (_useOutline) {
@@ -119,6 +120,12 @@ class StyledCaptionText extends StatelessWidget {
         ),
       );
     }
+    if (active && _animation == CaptionAnimation.glow) {
+      shadows.addAll([
+        Shadow(color: Color(highlightColor), blurRadius: 12),
+        Shadow(color: Color(highlightColor), blurRadius: 24),
+      ]);
+    }
     if (shadows.isEmpty) return base;
     return base.copyWith(shadows: shadows);
   }
@@ -140,7 +147,11 @@ class StyledCaptionText extends StatelessWidget {
         ),
       );
     }
-    return Text(display, style: _wordStyle(active: active));
+    final text = Text(display, style: _wordStyle(active: active));
+    if (active && _animation == CaptionAnimation.glow) {
+      return Transform.scale(scale: 1.06, child: text);
+    }
+    return text;
   }
 
   @override
@@ -150,7 +161,7 @@ class StyledCaptionText extends StatelessWidget {
     final active = _activeIndex();
 
     late final Widget content;
-    switch (style.animation) {
+    switch (_animation) {
       case CaptionAnimation.karaoke:
         content = Wrap(
           alignment: WrapAlignment.center,
@@ -186,6 +197,61 @@ class StyledCaptionText extends StatelessWidget {
           children: [
             for (var i = 0; i < shownCount; i++)
               _wordSpan(words[i], i == active),
+          ],
+        );
+      case CaptionAnimation.glow:
+        content = Wrap(
+          alignment: WrapAlignment.center,
+          spacing: 6,
+          runSpacing: 2,
+          children: [
+            for (var i = 0; i < words.length; i++)
+              _wordSpan(words[i], i == active),
+          ],
+        );
+      case CaptionAnimation.bounce:
+        final shown = active >= 0 ? words[active] : words.first;
+        content = AnimatedSwitcher(
+          duration: const Duration(milliseconds: 420),
+          transitionBuilder: (child, anim) => ScaleTransition(
+            scale: Tween<double>(
+              begin: 0.35,
+              end: 1.0,
+            ).animate(CurvedAnimation(parent: anim, curve: Curves.elasticOut)),
+            child: FadeTransition(opacity: anim, child: child),
+          ),
+          child: Text(
+            style.uppercase ? shown.toUpperCase() : shown,
+            key: ValueKey('bounce_${active}_$shown'),
+            style: _wordStyle(active: true),
+            textAlign: TextAlign.center,
+          ),
+        );
+      case CaptionAnimation.slideUp:
+        final shownCount = active < 0 ? 0 : active + 1;
+        content = Wrap(
+          alignment: WrapAlignment.center,
+          spacing: 6,
+          runSpacing: 2,
+          children: [
+            for (var i = 0; i < shownCount; i++)
+              if (i == active)
+                TweenAnimationBuilder<double>(
+                  key: ValueKey('slide_${active}_${words[i]}'),
+                  tween: Tween(begin: 0, end: 1),
+                  duration: const Duration(milliseconds: 260),
+                  curve: Curves.easeOutCubic,
+                  builder: (context, value, child) => Opacity(
+                    opacity: value.clamp(0.0, 1.0),
+                    child: Transform.translate(
+                      offset: Offset(0, 14 * (1 - value)),
+                      child: child,
+                    ),
+                  ),
+                  child: _wordSpan(words[i], true),
+                )
+              else
+                _wordSpan(words[i], false),
           ],
         );
       case CaptionAnimation.flash:

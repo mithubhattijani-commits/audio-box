@@ -42,14 +42,17 @@ users to website articles:
 |---|---|
 | Daily free claim (once per day) | +100 |
 | One audio generation (~1 minute chunk) | −50 (coins per minute, remote config) |
-| One caption transcription (~1 minute of media) | −50 (same coins-per-minute rate, rounded up to whole minutes, min 50) |
+| Caption generation for one file/video (server or on-device Whisper, any duration within the existing limit) | −100 |
+| Pro caption style/font/preset | −50 once per project; later Pro changes on the same project are free |
+| Caption burn-in (separate from generation) | −10 per started minute (min 10, cap 100) |
+| Caption translation (separate from generation) | −25 per started minute (min 25, cap 250) |
 | Watch rewarded ads (one tap, ads back-to-back) | +50 for 2 ads (default option) |
 
 - Rewarded options come from the remote config — new options are addable
   later without a rebuild (each option: `label`, `ads_required`, `coins`).
-- Coins buy **in-app audio generation only**. They are never cash and can
-  never be withdrawn. (That is why this model is Unity-policy-safe, unlike
-  TJ Earn's cash-out.)
+- Coins buy **in-app generation and tool use only**. They are never cash
+  and can never be withdrawn. (That is why this model is
+  Unity-policy-safe, unlike TJ Earn's cash-out.)
 - Daily generation cap: `tts.daily_cap` (default 10/day, 0 = unlimited).
 - Repeat generation of the same text + voice is **free** (on-device cache).
 
@@ -76,7 +79,6 @@ launch (the Unity SDK initialises once at startup).
     "home": true,
     "tts_studio": true,
     "tools": true,
-    "briefing": true,
     "speech_writer": true,
     "converter": true,
     "my_audio": true,
@@ -112,9 +114,26 @@ launch (the Unity SDK initialises once at startup).
     "app_open_placement_id": "BP_Interstitial_Android"
   },
   "feeds": {
-    "rss_url": "https://nigraantv.xyz/rss.xml",
-    "briefing_json_url": "https://nigraantv.xyz/briefing.json",
-    "briefing_mp3_url": "https://nigraantv.xyz/briefing.mp3"
+    "rss_url": "https://nigraantv.xyz/rss.xml"
+  },
+  "advertising_banner": {
+    "enabled": true,
+    "version": 1,
+    "autoplay_seconds": 6,
+    "banners": [
+      {
+        "id": "nigraan-tv",
+        "image_url": "https://nigraantv.xyz/apps/banners/magic-box-banner-1-v1.jpg",
+        "action_url": "",
+        "aspect_ratio": 1.378
+      },
+      {
+        "id": "representatives",
+        "image_url": "https://nigraantv.xyz/apps/banners/magic-box-banner-2-v1.jpg",
+        "action_url": "",
+        "aspect_ratio": 0.914
+      }
+    ]
   },
   "splash": { "image_url": "" },
   "ticker": { "direction": "from_left" },
@@ -142,8 +161,16 @@ Rules:
 - `unity` — the Unity Game ID and all three placement IDs. Change them
   here, no rebuild. A changed Game ID applies on the next app launch;
   placement IDs on the next ad load.
-- `feeds` — the RSS feed and briefing JSON/MP3 URLs (ticker, article
-  list, briefing). Change them here, no rebuild.
+- `feeds` — the RSS feed URL (ticker + article list). Change it here,
+  no rebuild.
+- `advertising_banner` — mandatory Home swipe carousel. Replace/add
+  items in `banners` (`id`, `image_url`, optional `action_url`,
+  optional `aspect_ratio`) from the website admin panel; the app picks
+  them up on launch, resume and the ~60s poll with no rebuild. Empty
+  `action_url` (or `"whatsapp"`) opens the existing WhatsApp contact.
+  Increment `version` when replacing an image at the same URL. Images
+  always use `BoxFit.contain` with flexible aspect height, so no side
+  is cropped. The two v1.0.17 banners are bundled fallbacks.
 - `splash` — `image_url` sets a remote splash poster (empty = the
   bundled poster). Applies from the next app launch; the bundled poster
   stays as the offline/broken-link fallback.
@@ -210,7 +237,7 @@ inside the app itself — no more chat links to install.
   `<link rel="alternate" type="application/rss+xml" title="Nigraan TV News RSS" href="https://nigraantv.xyz/rss.xml" />`,
   `deploy/dist/rss.xml` exists) and verified live (real RSS 2.0,
   title/link/description/pubDate/category per item).
-- The ticker, the article list and Article Listen all read this ONE feed.
+- The ticker and article list read this ONE feed.
   The ticker re-fetches every 5 minutes; the article list caches for
   5 minutes.
 - Fallback: if the feed is unreachable the ticker shows a placeholder and
@@ -258,85 +285,99 @@ Urdu subtitle). One Unity banner, zone `tools`.
 |---|---|
 | Text to Speech — متن کو آواز میں بدلیں | Existing TTS Studio screen |
 | Audio Converter — آڈیو کو WAV میں بدلیں | Existing MP3 Converter screen |
-| AI Caption Generator — ویڈیو کے خودکار کیپشنز + 10 اسٹائل | `caption_generator_screen.dart` |
-| Video Caption Maker (AI) — خودکار کیپشن + 10 اسٹائل + SRT/ASS — ویڈیو پر پیش نظارہ | `video_caption_maker_screen.dart` |
+| AI Caption Generator — ویڈیو کے خودکار کیپشنز + 21 اسٹائل (6 پرو) | `caption_generator_screen.dart` |
+| Video Caption Maker (AI) — خودکار کیپشن + 21 اسٹائل (6 پرو) + SRT/ASS — ویڈیو پر پیش نظارہ | `video_caption_maker_screen.dart` |
 
 **AI Caption Generator** — pick an audio/video file (`file_picker`;
-mp3/wav/m4a/aac/ogg/flac/mp4/mov/mkv/webm/m4v), transcribe via
-`POST /transcribe`, show captions with timestamps, copy them, save
-as SRT. **Video Caption Maker (AI)** — pick a video (`file_picker`,
-video types), same transcription, captions list + SRT download +
-in-player caption preview: the video plays (`video_player`) with the
-current caption line overlaid, synced to playback
+mp3/wav/m4a/aac/ogg/flac/mp4/mov/mkv/webm/m4v), generate captions
+with either the server engine (`POST /transcribe`) or on-device
+Whisper, then edit/style the timed captions and export SRT, ASS,
+VTT or TXT, copy the text, or burn captions into a video file.
+**Video Caption Maker (AI)** — pick a video (`file_picker`, video
+types), use the same two engines and caption editor, and preview
+the styled captions in the player: the video plays (`video_player`)
+with the current caption line overlaid, synced to playback
 position (play/pause + seek slider).
 
-**Caption styles (v1.0.6):** both tools share one style system
-(`lib/services/caption_styles.dart` + `lib/widgets/
-caption_style_picker.dart` + `lib/widgets/styled_caption_text.dart`) —
-11 CapCut-style looks: Nigraan Karaoke (the channel's own reel style:
-the spoken word turns green #3AEC70, exactly like the Nigraan TV
-reels), Bold Pop, Pop Up (the spoken word pops up big), Karaoke Fill,
-Highlight Box, Typewriter, One Word, Classic, News Ticker, Spotlight,
-Minimal. English + Urdu (Urdu renders RTL).
-Each style card shows a LIVE animated preview; controls for position
-(Top / Middle / Bottom), size (S / M / L) and highlight colour
-(green / yellow / white / cyan / red / blue). The in-player preview
+**Caption styles (21 looks, including 6 Pro):** both tools share
+one style system (`lib/services/caption_styles.dart` +
+`lib/widgets/caption_style_picker.dart` +
+`lib/widgets/styled_caption_text.dart`). The looks are Nigraan
+Karaoke (the channel's own reel style: the spoken word turns green
+#3AEC70, exactly like the Nigraan TV reels), Bold Pop, Pop Up,
+Karaoke Fill, Highlight Box, Typewriter, One Word, Classic, News
+Ticker, Spotlight, Minimal, Urdu Nastaleeq Classic, Urdu Naskh
+Bold, Urdu Kasheeda Gold, Urdu Gulzar Headline, and the six Pro
+styles Neon Glow Pro, Sunset Punch Pro, Gold Ribbon Pro, Bounce
+Words Pro, Slide Up Pro and Urdu Royal Pro. English + Urdu (Urdu
+renders RTL). Each style card shows a LIVE animated preview;
+controls cover presets, font, position (Top / Middle / Bottom),
+size (S / M / L), highlight colour and FX. The in-player preview
 and the generator's preview card render the chosen style with the
-spoken word highlighted. Word-by-word styles use even-split timing
-(each word gets an equal share of its line — the /transcribe
-endpoint returns line-level segments only, no word timestamps).
-Caption lines can be edited (fix misheard words) or deleted.
-Exports: plain SRT + a styled ASS file (`CaptionService.buildAss`)
-that opens in CapCut and any ASS-capable editor with the chosen
-colours / size / position / font (karaoke styles use ASS `{\kf}`
-timing).
+spoken word highlighted. Word-by-word styles use real word timings
+when the engine provides them and fall back to even-split timing
+for manual lines or missing timings. Caption lines can be edited,
+split, merged, re-timed, shifted or deleted. Exports: SRT, styled
+ASS (`CaptionService.buildAss`), VTT, TXT, plain-text copy and a
+burned-in video; the ASS file opens in CapCut and any ASS-capable
+editor with the chosen colours / size / position / font (karaoke
+styles use ASS `{\kf}` timing).
 
-**Caption fonts (v1.0.6):** bundled in `assets/fonts/`, picked in the
-same controls row (each font chip is labelled IN that font):
-Urdu — Jameel Noori Nastaleeq Kasheeda (the channel's house font,
-the same file the reel renderer uses; auto-selected when the
-language is Urdu) + the phone's system font; English — Bebas Neue,
-Anton, Montserrat Black, Poppins Bold + system font. The chosen font
-applies to the preview and to the ASS file's Fontname. Bundled fonts
-add ~14 MB to the APK (the Jameel font alone is ~13 MB).
+**Caption fonts:** picked in the font controls (each font chip is
+labelled IN that font). Free fonts are the phone's system font,
+Jameel Noori Nastaleeq Kasheeda (the channel's house font, bundled
+in `assets/fonts/` and auto-selected for Urdu), Noto Nastaliq Urdu
+and Noto Naskh Arabic. Pro fonts are Bebas Neue, Anton, Montserrat
+Black, Poppins Bold and Gulzar; selecting a Pro font, style or
+preset uses the same one-time-per-project Pro unlock. The English
+display fonts are bundled, while Noto Nastaliq Urdu, Gulzar and
+Noto Naskh Arabic download on demand and are cached on the phone.
+The chosen font applies to the preview and to the ASS file's
+Fontname.
 
-**Coins (both caption tools, identical):** 50 coins per minute of
-media — same rate as TTS generation (`tts.coins_per_minute`, remote
-config, default 50), rounded UP to whole minutes, minimum 50 coins.
-Charged through the EXISTING `audiobox-spend-coins` function BEFORE
-transcribing (`CaptionService.transcribeCharged`); if transcription
-then fails, the spend is refunded in full. Too few coins → a message
-pointing the user to the Coins tab (watch ads to earn). Duration comes
-from the file itself (video_player for video, audioplayers/WAV header
-for audio, file-size estimate as a last resort); the cost preview
-shows before the user taps Transcribe.
+**Coins (both caption tools, identical):** caption generation is
+100 coins for one file/video on either engine — server or
+on-device Whisper — whatever the duration within the existing
+limits. A Pro style/font/preset adds 50 coins once per project;
+later Pro changes on the same project are free. If Pro is selected
+before generation, the total is a single 150-coin charge; if Pro
+is first selected after captions exist, the app asks for
+confirmation and charges the 50 once. The Caption Translator uses
+the same rule for a Pro style on a translated project. Generation
+is charged BEFORE transcribing and refunded in full if it fails.
+Too few coins → a message pointing the user to the Coins tab
+(watch ads to earn). Burn-in stays separate at 10 coins per
+started minute (min 10, cap 100), and caption translation stays
+separate at 25 coins per started minute (min 25, cap 250).
 
-**Ads (both caption tools, identical):** the SRT/ASS file delivery goes
-through the `AudioDownloadService` multi-ad gate
+**Ads (both caption tools, identical):** SRT/ASS/VTT/TXT file
+delivery goes through the `AudioDownloadService` multi-ad gate
 (`downloadBytesWithAds`, same private gate as `downloadWithAd`, run
 N times): the number of rewarded video ads comes from the remote
 config (`download.ads_required` in `audio-box.json`, default 2, NO
 upper limit — user order 16 Nov: ads ki koi limit ni; 0 = no ad) and
-ALL must be watched fully, then the `.srt`/`.ass` saves to the phone's
-Download folder; fail-soft only when ads are off or no ad loads; if
-the user skips ANY ad, nothing is delivered and they must tap
-download again and watch all ads again from the start. A notice above
-the download buttons says so in the user's words: "ویڈیو ڈاؤن لوڈ کرنے
-کے لیے ایڈ کو مکمل دیکھیں — اگر ایک ایڈ دیکھی اور دوسری نہ دیکھی تو
-ویڈیو ڈاؤن لوڈ نہیں ہوگی۔" (worded for the default 2 ads; if the
-configured count changes, the notice wording needs a matching update).
+ALL must be watched fully, then the caption file saves to the
+phone's Download folder; fail-soft only when ads are off or no ad
+loads; if the user skips ANY ad, nothing is delivered and they
+must tap download again and watch all ads again from the start. A
+notice above the download buttons says so in the user's words:
+"ویڈیو ڈاؤن لوڈ کرنے کے لیے ایڈ کو مکمل دیکھیں — اگر ایک ایڈ دیکھی اور
+دوسری نہ دیکھی تو ویڈیو ڈاؤن لوڈ نہیں ہوگی۔" (worded for the default
+2 ads; if the configured count changes, the notice wording needs
+a matching update). Burned-in video export uses one rewarded ad
+before the burn-in, and that ad also covers the download.
 Copying captions is free (no ad). Viewing the captions and the
 in-player preview costs no ad.
 
-**Advertising banner + WhatsApp help (v1.0.6, remote on/off v1.0.7):** the home screen
-shows an advertising banner with the chairman's photo
-(`assets/images/owner.jpg`) and the line "ایڈورٹائزنگ کروانے کے لیے
-رابطہ کریں" + a WhatsApp button (Rai Ghulam Jilani Bhatti,
-03090808180 → https://wa.me/923090808180). The banner shows only
-when `advertising_banner.enabled` is true in `audio-box.json`
-(default true). A "For Help" row with
-the same WhatsApp button sits at the very END of the home screen and
-both caption screens, for users who need any guideline.
+**Advertising banners + WhatsApp help (v1.0.17):** Home starts with a
+mandatory two-banner swipe carousel. Banner images are remote-controlled
+through `advertising_banner.banners` in `audio-box.json` and can be
+changed from the website admin panel without a new build; bundled copies
+are the offline fallback. Images fit flexibly with no crop. Tapping a
+banner or the **For Advertising — WhatsApp** strip opens the existing
+WhatsApp contact. The separate top/bottom 200-coin self-promotion slots
+remain available. A "For Help" row with the same WhatsApp button sits at
+the very END of the home screen and both caption screens.
 
 **MP3 Converter delivery (v1.0.3 batch 2):** conversion itself is
 still free (Edge re-generation, no coins, no ad). Downloading a
@@ -347,14 +388,11 @@ file saves; fail-soft; skip = no delivery). No second ad flow was
 written: the gate lives in one private helper (`_playRewardedAdGate`)
 shared by `downloadWithAd` and `downloadBytesWithAd`.
 
-**HONEST LIMIT — NO BURN-IN (follow-up):** neither caption tool
-burns captions INTO the video file. Burning captions into video needs
-server-side ffmpeg, which Cloudflare Workers cannot run. What ships
-in v1.0.3–v1.0.6 is captions + SRT file + styled ASS file + styled
-in-player preview only. A burned-in captioned video file needs a
-server with ffmpeg (a small transcode service or a VPS/worker with
-ffmpeg) — that is a separate infrastructure follow-up, not part of
-this build.
+**Burn-in workflow:** both caption tools can burn the styled
+captions into a video file on-device with ffmpeg (720p/1080p).
+This is separate from caption generation: one rewarded ad unlocks
+the export, then burn-in costs 10 coins per started minute
+(min 10, cap 100), refunded in full on failure or cancellation.
 
 ## POST /transcribe (TTS proxy Worker)
 
@@ -427,13 +465,11 @@ A future option is an ffmpeg-based encoder (heavy, ~30 MB+); not in v1.
 | TTS Studio | Text → audio (voice picker, Urdu/English, cost preview, player) |
 | Coins | Balance, daily 100 claim, rewarded options from config |
 | My Audio | Saved audios: play, download, share, convert to MP3, delete |
-| Article Listen | RSS articles; Read (free, WebView) / Listen (normal coin cost) |
-| News Briefing | Hourly briefing audio (`briefing.json` + `briefing.mp3`), free |
 | Speech Writer | Topic → easy Urdu speech (v1: local templates), send to TTS Studio |
 | MP3 Converter | Convert saved WAV audios to MP3 (Edge re-generation) — conversion free; Download of a converted MP3 plays 1 rewarded ad, then saves |
 | Audio & Video Tools | Dark RTL 4-card screen: TTS + Converter (existing) + AI Caption Generator + Video Caption Maker (AI) |
-| AI Caption Generator | Audio/video file → timed captions, copy, Save SRT (1 ad); 50 coins/min, charged before transcribing |
-| Video Caption Maker (AI) | Video file → captions + SRT + in-player synced caption preview; 50 coins/min; NO burn-in (needs server ffmpeg — follow-up) |
+| AI Caption Generator | Audio/video file → timed captions on either engine; 100 coins/file/video, Pro +50 once/project; SRT/ASS/VTT/TXT/copy/burned video |
+| Video Caption Maker (AI) | Video file → captions + in-player synced preview on either engine; 100 coins/video, Pro +50 once/project; SRT/ASS/VTT/TXT/copy/burned video |
 
 Every screen has a passive Unity banner (bottom, 50px, never covering
 content/buttons), gated by its zone key + the master switch. AppOpen ad
@@ -549,14 +585,14 @@ lib/services/
   supabase_service.dart       init (no auto-anon since v1.0.3), Google link/sign-in helpers, function invokes
   google_auth_service.dart    native Google sign-in + link-first flow, login-gate check
   audio_library_service.dart  on-device audio library + MP3 conversion
-  briefing_service.dart       briefing.json (defensive parse)
   rss_service.dart            rss.xml fetch/parse + relative time
-  caption_service.dart        POST /transcribe client, SRT build helpers,
-                              coin cost (50/min, round up, min 50), charge-then-transcribe with refund
+  caption_service.dart        POST /transcribe client, caption export helpers,
+                              generation 100/file/video + Pro 50 once/project,
+                              charge-then-transcribe with refund
   audio_download_service.dart one rewarded-ad gate (_playRewardedAdGate) shared by
                               downloadWithAd (audio) + downloadBytesWithAd (SRT/bytes)
 lib/screens/                  main_shell, home, tts, coins, my_audio, converter,
-                              article_listen, article_webview, briefing, speech_writer,
+                              article_webview, speech_writer,
                               login_screen, audio_video_tools_screen,
                               caption_generator_screen, video_caption_maker_screen
 lib/widgets/                  audio_player_bar, news_ticker, news_ribbon
@@ -579,11 +615,9 @@ supabase/functions/           audiobox-daily-coins, audiobox-claim-ad-reward,
   confirmed routing, validation, SRT parsing, the plain-text fallback
   and multipart upload — but it has NOT been deployed or tested
   against live Gemini yet.
-- **Burn-in follow-up (not in v1.0.3):** burning captions INTO a video
-  file needs server-side ffmpeg, which Cloudflare Workers cannot run.
-  The caption tools ship captions + SRT + in-player preview only. A
-  captioned-video download needs a transcode server (ffmpeg on a VPS
-  or a container service) — separate infrastructure work.
+- **Caption burn-in:** captions are burned into the video on-device
+  with ffmpeg; it is priced separately from generation at
+  10 coins/min (min 10, cap 100).
 - Update download opens the APK URL in the browser (see "In-app update").
 - Release builds are signed with the permanent key (see "Build") — the
   first release-signed build (v1.0.1) needs a one-time uninstall of any
@@ -597,9 +631,7 @@ supabase/functions/           audiobox-daily-coins, audiobox-claim-ad-reward,
   "Unity setup").
 - `audio-box.json` and `audio-box-version.json` are live on the website
   since 15 Nov 2026 (schemas above).
-- Article Listen reads title + RSS excerpt (full article bodies live in
-  the site SPA; full-text fetch is a follow-up).
 - Speech Writer uses local templates in v1 (AI-written speeches later).
 - No tests yet (`flutter test` step intentionally omitted from CI).
-- The proxy's Gemini `/tts` path has no per-user daily cap yet — Article
-  Listen is coin-gated in the app, but a proxy-side cap is a follow-up.
+- The proxy's Gemini `/tts` path has no per-user daily cap yet — TTS is
+  coin-gated in the app, but a proxy-side cap is a follow-up.

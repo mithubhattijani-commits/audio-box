@@ -13,7 +13,7 @@ import 'remote_config_service.dart';
 /// TJ Earn's cash-out).
 ///
 /// Banner zones: every screen has a zone key in the remote config
-/// (home, tts_studio, tools, briefing, speech_writer, converter,
+/// (home, tts_studio, tools, speech_writer, converter,
 /// my_audio, coins). A banner shows only when the master switch
 /// (ads_enabled) is on AND its zone key is true — same pattern as
 /// TJ Earn/Doner.
@@ -31,8 +31,7 @@ import 'remote_config_service.dart';
 class UnityAdsService {
   /// Unity IDs from the remote config. Defaults in the config equal the
   /// live values, so an unreachable config keeps the current ads working.
-  static String get gameId =>
-      RemoteConfigService.instance.config.unity.gameId;
+  static String get gameId => RemoteConfigService.instance.config.unity.gameId;
   static String get rewardedPlacementId =>
       RemoteConfigService.instance.config.unity.rewardedPlacementId;
   static String get bannerPlacementId =>
@@ -292,12 +291,21 @@ enum UnityAdResult {
 /// content or buttons.
 ///
 /// Every screen mounts one with its own zone key:
-/// home, tts_studio, tools, briefing, speech_writer, converter,
+/// home, tts_studio, tools, speech_writer, converter,
 /// my_audio, coins.
 class UnityBannerAdWidget extends StatefulWidget {
   final String zone;
 
-  const UnityBannerAdWidget({super.key, required this.zone});
+  /// Home requirement (v1.0.17): the bottom Unity banner slot is
+  /// always reserved and visible on Home, even if a remote zone or
+  /// master switch was turned off. Other zones keep remote gating.
+  final bool forceShow;
+
+  const UnityBannerAdWidget({
+    super.key,
+    required this.zone,
+    this.forceShow = false,
+  });
 
   @override
   State<UnityBannerAdWidget> createState() => _UnityBannerAdWidgetState();
@@ -314,27 +322,38 @@ class _UnityBannerAdWidgetState extends State<UnityBannerAdWidget> {
         if (!UnityAdsService.adsConfigured) {
           return const SizedBox.shrink();
         }
-        if (!config.bannerEnabled(widget.zone)) {
+        if (!widget.forceShow && !config.bannerEnabled(widget.zone)) {
           return const SizedBox.shrink();
         }
-        return Visibility(
-          visible: _loaded,
-          maintainState: true,
-          child: SizedBox(
-            height: 50,
-            child: Center(
-              child: UnityBannerAd(
-                placementId: UnityAdsService.bannerPlacementId,
-                onLoad: (placementId) {
-                  if (mounted) setState(() => _loaded = true);
-                },
-                onClick: (placementId) {},
-                onShown: (placementId) {},
-                onFailed: (placementId, error, message) {
-                  if (mounted) setState(() => _loaded = false);
-                },
+        return Container(
+          height: 50,
+          color: Theme.of(context).colorScheme.surfaceContainerHighest,
+          child: Stack(
+            alignment: Alignment.center,
+            children: [
+              if (widget.forceShow && !_loaded)
+                const Text(
+                  'Advertisement',
+                  style: TextStyle(color: Colors.grey, fontSize: 12),
+                ),
+              Visibility(
+                visible: _loaded || widget.forceShow,
+                maintainState: true,
+                child: Center(
+                  child: UnityBannerAd(
+                    placementId: UnityAdsService.bannerPlacementId,
+                    onLoad: (placementId) {
+                      if (mounted) setState(() => _loaded = true);
+                    },
+                    onClick: (placementId) {},
+                    onShown: (placementId) {},
+                    onFailed: (placementId, error, message) {
+                      if (mounted) setState(() => _loaded = false);
+                    },
+                  ),
+                ),
               ),
-            ),
+            ],
           ),
         );
       },

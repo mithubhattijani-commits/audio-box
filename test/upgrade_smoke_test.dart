@@ -77,7 +77,7 @@ void main() {
     });
   });
 
-  group('CaptionService.costForDuration (coin math — unchanged pricing)', () {
+  group('CaptionService.costForDuration (generic duration helper)', () {
     test('null duration charges the 1-minute minimum', () {
       expect(CaptionService.costForDuration(null, 50), 50);
     });
@@ -139,7 +139,8 @@ void main() {
     });
 
     test('parseSrt accepts VTT-style dot timestamps', () {
-      const vtt = 'WEBVTT\n\n'
+      const vtt =
+          'WEBVTT\n\n'
           '00:00:01.000 --> 00:00:03.000\n'
           'First line\n\n'
           '00:00:04.500 --> 00:00:06.000\n'
@@ -152,8 +153,10 @@ void main() {
     });
 
     test('parseSrt throws on garbage', () {
-      expect(() => TranslationService.parseSrt('no captions here'),
-          throwsException);
+      expect(
+        () => TranslationService.parseSrt('no captions here'),
+        throwsException,
+      );
     });
 
     test('buildVtt round-trips the dual line', () {
@@ -173,8 +176,8 @@ void main() {
   });
 
   group('Style / preset / font registries', () {
-    test('15 styles: 11 original + 4 Urdu (ids identical to Jaani)', () {
-      expect(CaptionStyles.all.length, 15);
+    test('21 styles: 11 original + 4 Urdu + 6 Pro', () {
+      expect(CaptionStyles.all.length, 21);
       for (final id in [
         'urdu_nastaleeq_classic',
         'urdu_naskh_bold',
@@ -196,12 +199,16 @@ void main() {
       );
     });
 
-    test('5 presets: 3 original + 2 Urdu', () {
-      expect(CaptionPresets.all.length, 5);
-      expect(CaptionPresets.byId('urdu_nastaleeq').styleId,
-          'urdu_nastaleeq_classic');
-      expect(CaptionPresets.byId('urdu_kasheeda_gold').styleId,
-          'urdu_kasheeda_gold');
+    test('8 presets: 3 original + 2 Urdu + 3 Pro', () {
+      expect(CaptionPresets.all.length, 8);
+      expect(
+        CaptionPresets.byId('urdu_nastaleeq').styleId,
+        'urdu_nastaleeq_classic',
+      );
+      expect(
+        CaptionPresets.byId('urdu_kasheeda_gold').styleId,
+        'urdu_kasheeda_gold',
+      );
     });
 
     test('9 fonts: 6 original + 3 on-demand Urdu', () {

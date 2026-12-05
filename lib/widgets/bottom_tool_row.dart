@@ -12,7 +12,7 @@ import 'package:flutter/material.dart';
 /// - Keyboard: [lowerZoneHeight] is the News Maker formula
 ///   (`news_maker_screen.dart:417-440`) — base 212 px (<700 px
 ///   screens) / 272 px, shrinking to `bodyH − 133` (fixed chrome:
-///   app bar 56 + tool row 76 + 1 border) while the keyboard is open,
+///   app bar 56 + tool row 84 + 1 border) while the keyboard is open,
 ///   so the outer Column can never overflow. Do NOT copy the
 ///   Video/Photo fixed heights (no `viewInsets` handling — the
 ///   pattern that produced Jaani's own keyboard-overflow bug).
@@ -30,11 +30,15 @@ class BottomToolItem {
   /// stack).
   final bool enabled;
 
+  /// Small badge such as PRO or 100.
+  final String? badge;
+
   const BottomToolItem({
     required this.icon,
     required this.label,
     required this.onTap,
     this.enabled = true,
+    this.badge,
   });
 }
 
@@ -47,21 +51,15 @@ class BottomToolRow extends StatelessWidget {
   /// [selectedIndex] is given, else by [selectedLabel].
   final int? selectedIndex;
 
-  const BottomToolRow({
-    super.key,
-    required this.items,
-    this.selectedIndex,
-  });
+  const BottomToolRow({super.key, required this.items, this.selectedIndex});
 
   @override
   Widget build(BuildContext context) {
     return Container(
-      height: 76,
+      height: 84,
       decoration: BoxDecoration(
         color: Theme.of(context).scaffoldBackgroundColor,
-        border: Border(
-          top: BorderSide(color: Colors.grey.shade300),
-        ),
+        border: Border(top: BorderSide(color: Colors.grey.shade300)),
       ),
       child: ListView.builder(
         scrollDirection: Axis.horizontal,
@@ -71,37 +69,81 @@ class BottomToolRow extends StatelessWidget {
           final item = items[i];
           final selected = selectedIndex == i;
           return SizedBox(
-            width: 64,
+            width: 72,
             child: InkWell(
               onTap: item.enabled ? item.onTap : null,
               borderRadius: BorderRadius.circular(10),
               child: Opacity(
                 opacity: item.enabled ? 1 : 0.4,
-                child: Column(
-                  mainAxisAlignment: MainAxisAlignment.center,
-                  children: [
-                    Icon(
-                      item.icon,
-                      size: 24,
+                child: Container(
+                  margin: const EdgeInsets.symmetric(horizontal: 2),
+                  decoration: BoxDecoration(
+                    color: selected
+                        ? Theme.of(context).colorScheme.primary
+                              .withValues(alpha: 0.12)
+                        : Colors.transparent,
+                    borderRadius: BorderRadius.circular(14),
+                    border: Border.all(
                       color: selected
                           ? Theme.of(context).colorScheme.primary
-                          : null,
+                          : Colors.transparent,
                     ),
-                    const SizedBox(height: 3),
-                    Text(
-                      item.label,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(
-                        fontSize: 11,
-                        fontWeight:
-                            selected ? FontWeight.w700 : FontWeight.w400,
-                        color: selected
-                            ? Theme.of(context).colorScheme.primary
-                            : null,
+                  ),
+                  child: Column(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    children: [
+                      Stack(
+                        clipBehavior: Clip.none,
+                        children: [
+                          Icon(
+                            item.icon,
+                            size: 25,
+                            color: selected
+                                ? Theme.of(context).colorScheme.primary
+                                : null,
+                          ),
+                          if (item.badge != null)
+                            Positioned(
+                              top: -7,
+                              right: -18,
+                              child: Container(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 4,
+                                  vertical: 1,
+                                ),
+                                decoration: BoxDecoration(
+                                  color: Colors.amber,
+                                  borderRadius: BorderRadius.circular(7),
+                                ),
+                                child: Text(
+                                  item.badge!,
+                                  style: const TextStyle(
+                                    color: Colors.black,
+                                    fontSize: 8,
+                                    fontWeight: FontWeight.bold,
+                                  ),
+                                ),
+                              ),
+                            ),
+                        ],
                       ),
-                    ),
-                  ],
+                      const SizedBox(height: 4),
+                      Text(
+                        item.label,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          fontSize: 11,
+                          fontWeight: selected
+                              ? FontWeight.w700
+                              : FontWeight.w500,
+                          color: selected
+                              ? Theme.of(context).colorScheme.primary
+                              : null,
+                        ),
+                      ),
+                    ],
+                  ),
                 ),
               ),
             ),
@@ -118,12 +160,14 @@ class BottomToolPanelHeader extends StatelessWidget {
   final String title;
   final VoidCallback onClose;
   final VoidCallback? onApply;
+  final bool dark;
 
   const BottomToolPanelHeader({
     super.key,
     required this.title,
     required this.onClose,
     this.onApply,
+    this.dark = false,
   });
 
   @override
@@ -131,14 +175,18 @@ class BottomToolPanelHeader extends StatelessWidget {
     return Row(
       children: [
         IconButton(
-          icon: const Icon(Icons.close, size: 20),
+          icon: Icon(Icons.close, size: 20, color: dark ? Colors.white : null),
           tooltip: 'Close',
           onPressed: onClose,
         ),
         Expanded(
           child: Text(
             title,
-            style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 15),
+            style: TextStyle(
+              fontWeight: FontWeight.bold,
+              fontSize: 15,
+              color: dark ? Colors.white : null,
+            ),
           ),
         ),
         if (onApply != null)
@@ -162,11 +210,10 @@ double lowerZoneHeight(BuildContext context) {
   final keyboard = mq.viewInsets.bottom;
   if (keyboard <= 0) return base;
   // Fixed chrome around the zone while the keyboard is open:
-  // app bar 56 + tool row 76 + 1 for the bottom container's top
-  // border = 133.
-  const fixedChrome = 133.0;
-  final bodyH =
-      mq.size.height - keyboard - mq.padding.top - mq.padding.bottom;
+  // app bar 56 + tool row 84 + 1 for the bottom container's top
+  // border = 141.
+  const fixedChrome = 141.0;
+  final bodyH = mq.size.height - keyboard - mq.padding.top - mq.padding.bottom;
   final fits = bodyH - fixedChrome;
   if (fits >= base) return base;
   return fits.clamp(0.0, base);

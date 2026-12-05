@@ -27,20 +27,13 @@ class CaptionWord {
   factory CaptionWord.fromJson(Map<String, dynamic> j) {
     return CaptionWord(
       word: (j['word'] ?? j['text'] ?? j['w'] ?? '').toString().trim(),
-      start: (j['start'] as num?)?.toDouble() ??
-          (j['s'] as num?)?.toDouble() ??
-          0,
-      end: (j['end'] as num?)?.toDouble() ??
-          (j['e'] as num?)?.toDouble() ??
-          0,
+      start:
+          (j['start'] as num?)?.toDouble() ?? (j['s'] as num?)?.toDouble() ?? 0,
+      end: (j['end'] as num?)?.toDouble() ?? (j['e'] as num?)?.toDouble() ?? 0,
     );
   }
 
-  Map<String, dynamic> toJson() => {
-        'word': word,
-        'start': start,
-        'end': end,
-      };
+  Map<String, dynamic> toJson() => {'word': word, 'start': start, 'end': end};
 }
 
 /// One timed caption line returned by POST /transcribe.
@@ -92,12 +85,10 @@ class CaptionSegment {
       end: (j['end'] as num?)?.toDouble() ?? 0,
       text: (j['text'] ?? '').toString().trim(),
       words: words,
-      translation: (j['translation'] ??
-              j['translated_text'] ??
-              j['english'] ??
-              '')
-          .toString()
-          .trim(),
+      translation:
+          (j['translation'] ?? j['translated_text'] ?? j['english'] ?? '')
+              .toString()
+              .trim(),
     );
   }
 
@@ -118,12 +109,12 @@ class CaptionSegment {
   }
 
   Map<String, dynamic> toJson() => {
-        'start': start,
-        'end': end,
-        'text': text,
-        'words': words.map((w) => w.toJson()).toList(),
-        'translation': translation,
-      };
+    'start': start,
+    'end': end,
+    'text': text,
+    'words': words.map((w) => w.toJson()).toList(),
+    'translation': translation,
+  };
 
   /// `MM:SS – MM:SS` label for the list UI.
   String get timeLabel =>
@@ -230,8 +221,7 @@ class CaptionService {
     ...videoExtensions,
   ];
 
-  static String get _base =>
-      RemoteConfigService.instance.config.tts.proxyUrl;
+  static String get _base => RemoteConfigService.instance.config.tts.proxyUrl;
 
   static String mimeTypeForPath(String path) {
     final ext = path.split('.').last.toLowerCase();
@@ -255,11 +245,23 @@ class CaptionService {
     return videoExtensions.contains(ext);
   }
 
-  /// Coins for a media duration: coinsPerMinute (remote config,
-  /// default 50) per started minute, rounded UP to whole minutes,
-  /// minimum one minute (50 coins at the default rate). Capped at
-  /// 10 minutes (the server limit) so a bad duration estimate can
-  /// never charge more than 10 minutes' worth.
+  /// Caption generation price (v1.0.17): exactly 100 coins for one
+  /// media file/video, any duration up to the 10-minute limit and
+  /// either engine. A locked Pro style/font adds 50 once.
+  static const int generationCostCoins = CaptionPricing.generationCoins;
+  static const int proStyleCostCoins = CaptionPricing.proStyleCoins;
+
+  static int generationCost({
+    required bool proSelected,
+    required bool proUnlocked,
+  }) => CaptionPricing.generationTotal(
+    proSelected: proSelected,
+    proUnlocked: proUnlocked,
+  );
+
+  /// Generic duration helper retained for burn-in/converter pricing:
+  /// [coinsPerMinute] per started minute, capped at 10 minutes. It
+  /// is no longer used for caption generation.
   static int costForDuration(Duration? duration, int coinsPerMinute) {
     if (duration == null) return coinsPerMinute;
     var minutes = (duration.inSeconds / 60).ceil();
@@ -312,7 +314,9 @@ class CaptionService {
     List<CaptionSegment> segments, {
     bool dualLanguage = false,
   }) {
-    final buf = StringBuffer()..writeln('WEBVTT')..writeln();
+    final buf = StringBuffer()
+      ..writeln('WEBVTT')
+      ..writeln();
     for (final seg in segments) {
       if (seg.text.trim().isEmpty) continue;
       buf.writeln(
@@ -353,8 +357,7 @@ class CaptionService {
   static String buildTxt(
     List<CaptionSegment> segments, {
     bool dualLanguage = false,
-  }) =>
-      buildPlainText(segments, dualLanguage: dualLanguage);
+  }) => buildPlainText(segments, dualLanguage: dualLanguage);
 
   // ---- real word timing (Whisper) with even-split fallback ----
   //
@@ -392,10 +395,7 @@ class CaptionService {
   /// Index of the word being spoken at [positionSeconds], or -1 when
   /// outside the line. Real word timings when known, even-split
   /// otherwise.
-  static int activeWordIndexOf(
-    CaptionSegment seg,
-    double positionSeconds,
-  ) {
+  static int activeWordIndexOf(CaptionSegment seg, double positionSeconds) {
     if (seg.words.isNotEmpty) {
       for (var i = 0; i < seg.words.length; i++) {
         if (positionSeconds >= seg.words[i].start &&
@@ -450,6 +450,7 @@ class CaptionService {
     bool? background,
     int? backgroundColor,
     bool dualLanguage = false,
+    CaptionAnimation? animationOverride,
   }) {
     final hl = highlightColor ?? style.highlightColor;
     // Font size scales with the canvas height (style sizes are tuned
@@ -457,8 +458,7 @@ class CaptionService {
     // a 1080x1920 portrait canvas.
     final resScale = playResY / 720;
     final fontSize =
-        (style.fontSizePt * CaptionStyles.sizeScale(size) * resScale)
-            .round();
+        (style.fontSizePt * CaptionStyles.sizeScale(size) * resScale).round();
     final dualFontSize = (fontSize * 0.7).round();
     final marginV = (40 * resScale).round();
     final dualMarginV = marginV + fontSize;
@@ -481,6 +481,7 @@ class CaptionService {
     // Background ON = opaque box behind the line (BorderStyle 3);
     // otherwise the classic outline + shadow style (BorderStyle 1).
     final borderStyle = useBackground ? 3 : 1;
+    final spacing = style.letterSpacing.round();
     final buf = StringBuffer();
     buf.writeln('[Script Info]');
     buf.writeln('Title: Magic Box Captions');
@@ -501,7 +502,7 @@ class CaptionService {
       'Style: AudioBox,${fontFamily ?? 'Arial'},$fontSize,'
       '${CaptionStyles.assColor(style.textColor)},'
       '${CaptionStyles.assColor(hl)},'
-      '&H00000000,$back,${style.bold ? -1 : 0},0,0,0,100,100,0,0,'
+      '&H00000000,$back,${style.bold ? -1 : 0},0,0,0,100,100,$spacing,0,'
       '$borderStyle,${useOutline ? 2 : 1},${useShadow ? 1 : 0},'
       '$alignment,10,10,$marginV,1',
     );
@@ -510,7 +511,7 @@ class CaptionService {
         'Style: AudioBoxDual,${fontFamily ?? 'Arial'},$dualFontSize,'
         '${CaptionStyles.assColor(CaptionStyles.white)},'
         '${CaptionStyles.assColor(CaptionStyles.white)},'
-        '&H00000000,$back,${style.bold ? -1 : 0},0,0,0,100,100,0,0,'
+        '&H00000000,$back,${style.bold ? -1 : 0},0,0,0,100,100,$spacing,0,'
         '$borderStyle,${useOutline ? 2 : 1},${useShadow ? 1 : 0},'
         '$alignment,10,10,$dualMarginV,1',
       );
@@ -525,9 +526,8 @@ class CaptionService {
       if (seg.text.trim().isEmpty) continue;
       final words = CaptionStyles.wordsOf(seg.text);
       if (words.isEmpty) continue;
-      String show(String w) =>
-          style.uppercase ? w.toUpperCase() : w;
-      switch (style.animation) {
+      String show(String w) => style.uppercase ? w.toUpperCase() : w;
+      switch (animationOverride ?? style.animation) {
         case CaptionAnimation.karaoke:
           final line = StringBuffer();
           for (var i = 0; i < words.length; i++) {
@@ -553,14 +553,46 @@ class CaptionService {
         case CaptionAnimation.typewriter:
           for (var i = 0; i < words.length; i++) {
             final ws = wordStartOf(seg, i);
-            final we = i + 1 < words.length
-                ? wordStartOf(seg, i + 1)
-                : seg.end;
-            final shown =
-                words.sublist(0, i + 1).map(show).join(' ');
+            final we = i + 1 < words.length ? wordStartOf(seg, i + 1) : seg.end;
+            final shown = words.sublist(0, i + 1).map(show).join(' ');
             buf.writeln(
               'Dialogue: 0,${_assTimestamp(ws)},${_assTimestamp(we)},'
               'AudioBox,,0,0,0,,${_assEscape(shown)}',
+            );
+          }
+        case CaptionAnimation.glow:
+          final line = StringBuffer('{\\blur2}');
+          for (var i = 0; i < words.length; i++) {
+            final ws = wordStartOf(seg, i);
+            final we = wordEndOf(seg, i);
+            final cs = ((we - ws) * 100).round().clamp(1, 6000);
+            line.write('{\\kf$cs}${_assEscape(show(words[i]))} ');
+          }
+          buf.writeln(
+            'Dialogue: 0,${_assTimestamp(seg.start)},'
+            '${_assTimestamp(seg.end)},AudioBox,,0,0,0,,'
+            '${line.toString().trimRight()}',
+          );
+        case CaptionAnimation.bounce:
+          for (var i = 0; i < words.length; i++) {
+            final ws = wordStartOf(seg, i);
+            final we = wordEndOf(seg, i);
+            buf.writeln(
+              'Dialogue: 0,${_assTimestamp(ws)},${_assTimestamp(we)},'
+              'AudioBox,,0,0,0,,'
+              '{\\fscx55\\fscy55\\t(0,220,\\fscx100\\fscy100)}'
+              '${_assEscape(show(words[i]))}',
+            );
+          }
+        case CaptionAnimation.slideUp:
+          for (var i = 0; i < words.length; i++) {
+            final ws = wordStartOf(seg, i);
+            final we = i + 1 < words.length ? wordStartOf(seg, i + 1) : seg.end;
+            final shown = words.sublist(0, i + 1).map(show).join(' ');
+            buf.writeln(
+              'Dialogue: 0,${_assTimestamp(ws)},${_assTimestamp(we)},'
+              'AudioBox,,0,0,0,,{\\fad(140,0)}'
+              '${_assEscape(shown)}',
             );
           }
         case CaptionAnimation.flash:
@@ -647,10 +679,9 @@ class CaptionService {
   static Future<Duration?> _parseWavDuration(File file) async {
     try {
       if (!file.path.toLowerCase().endsWith('.wav')) return null;
-      final head = await file.openRead(0, 44).fold<BytesBuilder>(
-        BytesBuilder(),
-        (b, chunk) => b..add(chunk),
-      );
+      final head = await file
+          .openRead(0, 44)
+          .fold<BytesBuilder>(BytesBuilder(), (b, chunk) => b..add(chunk));
       final bytes = head.takeBytes();
       if (bytes.length < 44) return null;
       final data = ByteData.sublistView(Uint8List.fromList(bytes));
@@ -658,9 +689,7 @@ class CaptionService {
       final byteRate = data.getUint32(28, Endian.little);
       final dataSize = data.getUint32(40, Endian.little);
       if (byteRate <= 0 || dataSize <= 0) return null;
-      return Duration(
-        milliseconds: (dataSize / byteRate * 1000).round(),
-      );
+      return Duration(milliseconds: (dataSize / byteRate * 1000).round());
     } catch (_) {
       return null;
     }
@@ -708,31 +737,34 @@ class CaptionService {
       } catch (_) {}
       throw Exception('Transcription failed (${res.statusCode}): $detail');
     }
-    final result =
-        TranscriptionResult.fromJson(jsonDecode(res.body) as Map<String, dynamic>);
+    final result = TranscriptionResult.fromJson(
+      jsonDecode(res.body) as Map<String, dynamic>,
+    );
     if (result.segments.isEmpty) {
       throw Exception('Transcription returned no captions.');
     }
     return result;
   }
 
-  /// Charge-then-transcribe, in that order (same pattern as TTS
-  /// Studio): the coin cost (50/min, rounded up, min 50) is checked
-  /// and spent BEFORE the file is uploaded. If transcription then
-  /// fails, the spend is refunded in full. Throws
-  /// [InsufficientCoinsException] when the balance is too low (nothing
-  /// is spent in that case).
+  /// Charge-then-transcribe: 100 coins for this one file/video,
+  /// plus [extraCoins] when a locked Pro style/font is included in
+  /// the same charge. The total is spent once BEFORE upload and
+  /// refunded in full if transcription fails.
   static Future<TranscriptionResult> transcribeCharged({
     required CoinsService coins,
     required File file,
     required String lang,
     Duration? duration,
+    int extraCoins = 0,
   }) async {
-    final cost = costForDuration(duration, coins.coinsPerMinute);
+    final cost = generationCostCoins + extraCoins;
     if (!coins.canAfford(cost)) {
       throw InsufficientCoinsException(cost);
     }
-    final spent = await coins.spend(cost, reason: 'caption_generation');
+    final spent = await coins.spend(
+      cost,
+      reason: extraCoins > 0 ? 'caption_generation_pro' : 'caption_generation',
+    );
     if (!spent) {
       throw InsufficientCoinsException(cost);
     }

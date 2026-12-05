@@ -7,13 +7,12 @@ import '../services/coins_service.dart';
 import '../services/remote_config_service.dart';
 import '../services/rss_service.dart';
 import '../services/updater_service.dart';
+import '../widgets/advertising_banner.dart';
 import '../widgets/help_whatsapp_button.dart';
 import '../widgets/news_ticker.dart';
 import '../widgets/paid_banner_slot.dart';
-import 'article_listen_screen.dart';
 import 'article_webview_screen.dart';
 import 'audio_trimmer_screen.dart';
-import 'briefing_screen.dart';
 import 'caption_generator_screen.dart';
 import 'caption_translator_screen.dart';
 import 'converter_screen.dart';
@@ -46,50 +45,22 @@ class HomeScreen extends StatelessWidget {
 
   void _openArticle(BuildContext context, RssArticle article) {
     Navigator.of(context).push(
-      MaterialPageRoute(
-        builder: (_) => ArticleWebViewScreen(article: article),
-      ),
+      MaterialPageRoute(builder: (_) => ArticleWebViewScreen(article: article)),
     );
   }
 
   Future<void> _openSponsored(String url) async {
     try {
-      await launchUrl(
-        Uri.parse(url),
-        mode: LaunchMode.externalApplication,
-      );
+      await launchUrl(Uri.parse(url), mode: LaunchMode.externalApplication);
     } catch (_) {}
   }
 
   @override
   Widget build(BuildContext context) {
     final locale = appLocale.value;
+    // The two hero tools are rendered separately below. These are the
+    // remaining eight tools, in their existing order and card style.
     final tools = <_Tool>[
-      _Tool(
-        icon: Icons.mic,
-        label: AppStrings.tr('tts_studio', locale),
-        onTap: () => onOpenTab(1),
-      ),
-      _Tool(
-        icon: Icons.article,
-        label: AppStrings.tr('article_listen', locale),
-        onTap: () => Navigator.of(context).push(
-          MaterialPageRoute(
-            builder: (_) => ArticleListenScreen(
-              coins: coins,
-              library: library,
-              appLocale: appLocale,
-            ),
-          ),
-        ),
-      ),
-      _Tool(
-        icon: Icons.newspaper,
-        label: AppStrings.tr('news_briefing', locale),
-        onTap: () => Navigator.of(context).push(
-          MaterialPageRoute(builder: (_) => BriefingScreen(coins: coins)),
-        ),
-      ),
       _Tool(
         icon: Icons.edit_note,
         label: AppStrings.tr('speech_writer', locale),
@@ -108,8 +79,7 @@ class HomeScreen extends StatelessWidget {
         label: AppStrings.tr('mp3_converter', locale),
         onTap: () => Navigator.of(context).push(
           MaterialPageRoute(
-            builder: (_) =>
-                ConverterScreen(coins: coins, library: library),
+            builder: (_) => ConverterScreen(coins: coins, library: library),
           ),
         ),
       ),
@@ -119,15 +89,6 @@ class HomeScreen extends StatelessWidget {
         onTap: () => Navigator.of(context).push(
           MaterialPageRoute(
             builder: (_) => CaptionGeneratorScreen(coins: coins),
-          ),
-        ),
-      ),
-      _Tool(
-        icon: Icons.movie,
-        label: AppStrings.tr('video_caption_maker', locale),
-        onTap: () => Navigator.of(context).push(
-          MaterialPageRoute(
-            builder: (_) => VideoCaptionMakerScreen(coins: coins),
           ),
         ),
       ),
@@ -145,10 +106,7 @@ class HomeScreen extends StatelessWidget {
         label: AppStrings.tr('voice_enhance', locale),
         onTap: () => Navigator.of(context).push(
           MaterialPageRoute(
-            builder: (_) => VoiceEnhanceScreen(
-              coins: coins,
-              library: library,
-            ),
+            builder: (_) => VoiceEnhanceScreen(coins: coins, library: library),
           ),
         ),
       ),
@@ -157,10 +115,7 @@ class HomeScreen extends StatelessWidget {
         label: AppStrings.tr('audio_trimmer', locale),
         onTap: () => Navigator.of(context).push(
           MaterialPageRoute(
-            builder: (_) => AudioTrimmerScreen(
-              coins: coins,
-              library: library,
-            ),
+            builder: (_) => AudioTrimmerScreen(coins: coins, library: library),
           ),
         ),
       ),
@@ -222,9 +177,14 @@ class HomeScreen extends StatelessWidget {
             // news scrolling on the blue ribbon) — no separate ribbon
             // below it.
             NewsTicker(onTapArticle: (a) => _openArticle(context, a)),
-            // Paid advertising slot — TOP (v1.0.10). Live paid banner
-            // when booked, else the owner's banner + an "Advertise
-            // here" prompt. Independent of the bottom slot.
+            // Mandatory owner banners: swipe carousel, remotely
+            // changeable from audio-box.json with bundled fallbacks.
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
+              child: AdvertisingBannerCarousel(lang: locale.languageCode),
+            ),
+            // Paid self-promotion slot — TOP. A live paid banner shows
+            // here; when free, the 200-coin booking prompt remains.
             Padding(
               padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
               child: PaidBannerSlot(
@@ -263,13 +223,17 @@ class HomeScreen extends StatelessWidget {
                             if (ad.imageUrl.isNotEmpty)
                               Padding(
                                 padding: const EdgeInsets.only(top: 8),
-                                child: Image.network(
-                                  ad.imageUrl,
-                                  height: 120,
-                                  width: double.infinity,
-                                  fit: BoxFit.cover,
-                                  errorBuilder: (_, _, _) =>
-                                      const SizedBox.shrink(),
+                                child: ConstrainedBox(
+                                  constraints: const BoxConstraints(
+                                    maxHeight: 280,
+                                  ),
+                                  child: Image.network(
+                                    ad.imageUrl,
+                                    width: double.infinity,
+                                    fit: BoxFit.contain,
+                                    errorBuilder: (_, _, _) =>
+                                        const SizedBox.shrink(),
+                                  ),
                                 ),
                               ),
                             const SizedBox(height: 6),
@@ -357,16 +321,50 @@ class HomeScreen extends StatelessWidget {
                     style: Theme.of(context).textTheme.titleLarge,
                   ),
                   const SizedBox(height: 12),
+                  Row(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      Expanded(
+                        child: _HeroToolCard(
+                          icon: Icons.mic,
+                          label: AppStrings.tr('tts_studio', locale),
+                          subtitle: locale.languageCode == 'ur'
+                              ? 'متن سے آواز بنائیں'
+                              : 'Text to voice',
+                          colors: const [Color(0xFF171733), Color(0xFF8F0010)],
+                          onTap: () => onOpenTab(1),
+                        ),
+                      ),
+                      const SizedBox(width: 12),
+                      Expanded(
+                        child: _HeroToolCard(
+                          icon: Icons.movie,
+                          label: AppStrings.tr('video_caption_maker', locale),
+                          subtitle: locale.languageCode == 'ur'
+                              ? 'ویڈیو کے لیے کیپشنز'
+                              : 'Captions for video',
+                          colors: const [Color(0xFF101E4D), Color(0xFF5B1B78)],
+                          onTap: () => Navigator.of(context).push(
+                            MaterialPageRoute(
+                              builder: (_) =>
+                                  VideoCaptionMakerScreen(coins: coins),
+                            ),
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 12),
                   GridView.builder(
                     shrinkWrap: true,
                     physics: const NeverScrollableScrollPhysics(),
                     gridDelegate:
                         const SliverGridDelegateWithFixedCrossAxisCount(
-                      crossAxisCount: 2,
-                      mainAxisSpacing: 12,
-                      crossAxisSpacing: 12,
-                      childAspectRatio: 1.6,
-                    ),
+                          crossAxisCount: 2,
+                          mainAxisSpacing: 12,
+                          crossAxisSpacing: 12,
+                          childAspectRatio: 1.6,
+                        ),
                     itemCount: tools.length,
                     itemBuilder: (context, i) {
                       final tool = tools[i];
@@ -400,18 +398,14 @@ class HomeScreen extends StatelessWidget {
                   const SizedBox(height: 8),
                   Text(
                     locale.languageCode == 'ur'
-                        ? 'کیپشنز: سرور 50 کوائنز فی منٹ، آن ڈیوائس 25 کوائنز فلیٹ۔'
-                        : 'Captions: Server 50 coins/min, On-device 25 flat.',
-                    style:
-                        const TextStyle(color: Colors.grey, fontSize: 12),
+                        ? 'کیپشنز: ہر فائل/ویڈیو کے لیے 100 کوائنز، دونوں انجنوں پر۔ پرو اسٹائل/فونٹ/پری سیٹ فی پروجیکٹ ایک بار اضافی 50 کوائنز۔ برن اِن 10 کوائنز فی منٹ اور ترجمہ 25 کوائنز فی منٹ الگ ہیں۔'
+                        : 'Captions: 100 coins per file/video on either engine. Pro style/font/preset +50 once per project. Burn-in 10/min and translation 25/min are separate.',
+                    style: const TextStyle(color: Colors.grey, fontSize: 12),
                     textAlign: TextAlign.center,
                   ),
                   const SizedBox(height: 16),
-                  // Paid advertising slot — BOTTOM (v1.0.10). Same
-                  // behaviour as the top slot; the owner's banner
-                  // inside it still respects the advertising_banner
-                  // remote-config switch, and paid banners show
-                  // regardless of that switch.
+                  // Paid self-promotion slot — BOTTOM. Live paid
+                  // banner or the 200-coin booking prompt.
                   PaidBannerSlot(
                     slot: 'bottom',
                     coins: coins,
@@ -433,8 +427,7 @@ class HomeScreen extends StatelessWidget {
                   FutureBuilder<List<RssArticle>>(
                     future: RssService.fetchLatestCached(limit: 10),
                     builder: (context, snapshot) {
-                      if (snapshot.connectionState ==
-                          ConnectionState.waiting) {
+                      if (snapshot.connectionState == ConnectionState.waiting) {
                         return const Padding(
                           padding: EdgeInsets.all(16),
                           child: Center(child: CircularProgressIndicator()),
@@ -464,21 +457,6 @@ class HomeScreen extends StatelessWidget {
                                 maxLines: 2,
                                 overflow: TextOverflow.ellipsis,
                               ),
-                              trailing: IconButton(
-                                icon: const Icon(Icons.headphones),
-                                tooltip: 'Listen',
-                                onPressed: () =>
-                                    Navigator.of(context).push(
-                                  MaterialPageRoute(
-                                    builder: (_) => ArticleListenScreen(
-                                      coins: coins,
-                                      library: library,
-                                      appLocale: appLocale,
-                                      initialArticle: a,
-                                    ),
-                                  ),
-                                ),
-                              ),
                               onTap: () => _openArticle(context, a),
                             ),
                           );
@@ -504,6 +482,122 @@ class HomeScreen extends StatelessWidget {
               ),
             ),
           ],
+        ),
+      ),
+    );
+  }
+}
+
+/// Large professional hero card for the two main tools. The magical
+/// treatment is deliberately restrained: deep gradient, fine gold edge,
+/// soft shadow and small sparkles — no cartoon artwork.
+class _HeroToolCard extends StatelessWidget {
+  final IconData icon;
+  final String label;
+  final String subtitle;
+  final List<Color> colors;
+  final VoidCallback onTap;
+
+  const _HeroToolCard({
+    required this.icon,
+    required this.label,
+    required this.subtitle,
+    required this.colors,
+    required this.onTap,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return Semantics(
+      button: true,
+      label: label,
+      child: Material(
+        color: Colors.transparent,
+        child: InkWell(
+          onTap: onTap,
+          borderRadius: BorderRadius.circular(18),
+          child: Ink(
+            height: 138,
+            decoration: BoxDecoration(
+              gradient: LinearGradient(
+                begin: Alignment.topLeft,
+                end: Alignment.bottomRight,
+                colors: colors,
+              ),
+              borderRadius: BorderRadius.circular(18),
+              border: Border.all(color: const Color(0xFFFFC766), width: 1.1),
+              boxShadow: const [
+                BoxShadow(
+                  color: Color(0x33000000),
+                  blurRadius: 12,
+                  offset: Offset(0, 5),
+                ),
+              ],
+            ),
+            child: Stack(
+              children: [
+                const Positioned(
+                  top: 10,
+                  right: 12,
+                  child: Icon(
+                    Icons.auto_awesome,
+                    color: Color(0xCCFFD98A),
+                    size: 17,
+                  ),
+                ),
+                const Positioned(
+                  bottom: 12,
+                  left: 12,
+                  child: Icon(Icons.star, color: Color(0x66FFFFFF), size: 11),
+                ),
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(14, 16, 14, 14),
+                  child: Column(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    children: [
+                      Container(
+                        width: 52,
+                        height: 52,
+                        decoration: BoxDecoration(
+                          color: Colors.white.withValues(alpha: 0.14),
+                          shape: BoxShape.circle,
+                          border: Border.all(
+                            color: Colors.white.withValues(alpha: 0.35),
+                          ),
+                        ),
+                        child: Icon(icon, color: Colors.white, size: 29),
+                      ),
+                      const SizedBox(height: 10),
+                      Text(
+                        label,
+                        textAlign: TextAlign.center,
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(
+                          color: Colors.white,
+                          fontSize: 16,
+                          height: 1.15,
+                          fontWeight: FontWeight.w800,
+                        ),
+                      ),
+                      const SizedBox(height: 3),
+                      Text(
+                        subtitle,
+                        textAlign: TextAlign.center,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(
+                          color: Color(0xD9FFFFFF),
+                          fontSize: 11.5,
+                          fontWeight: FontWeight.w500,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+          ),
         ),
       ),
     );

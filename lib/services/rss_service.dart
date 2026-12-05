@@ -20,12 +20,6 @@ class RssArticle {
     required this.category,
   });
 
-  /// Text read aloud by Article Listen: title + description excerpt.
-  /// (Full article bodies live in the site SPA; fetching them is a
-  /// follow-up — see README. The RSS excerpt is enough for a listen.)
-  String get listenText =>
-      description.isNotEmpty ? '$title. $description' : title;
-
   /// Short dek for the article list (first ~140 chars of the excerpt).
   String get dek {
     if (description.length <= 140) return description;
@@ -45,8 +39,8 @@ class RssArticle {
 ///         title="Nigraan TV News RSS"
 ///         href="https://nigraantv.xyz/rss.xml" />
 /// and deploy/dist/rss.xml exists. Fetched live: real RSS 2.0 with
-/// title/link/description/pubDate/category per item. The ticker, the
-/// article list and Article Listen all read this ONE feed.
+/// title/link/description/pubDate/category per item. The ticker and
+/// article list read this ONE feed.
 class RssService {
   static List<RssArticle>? _cached;
   static DateTime? _cachedAt;
@@ -87,13 +81,15 @@ class RssService {
     final itemRe = RegExp(r'<item>(.*?)</item>', dotAll: true);
     for (final m in itemRe.allMatches(xml)) {
       final block = m.group(1)!;
-      items.add(RssArticle(
-        title: _tag(block, 'title'),
-        link: _tag(block, 'link'),
-        description: _clean(_tag(block, 'description')),
-        pubDate: _tag(block, 'pubDate'),
-        category: _tag(block, 'category'),
-      ));
+      items.add(
+        RssArticle(
+          title: _tag(block, 'title'),
+          link: _tag(block, 'link'),
+          description: _clean(_tag(block, 'description')),
+          pubDate: _tag(block, 'pubDate'),
+          category: _tag(block, 'category'),
+        ),
+      );
       if (items.length >= limit) break;
     }
     return items;
@@ -143,9 +139,8 @@ class RssService {
   /// "Sun, 15 Nov 2026 07:00:00 +0500" -> "25m ago" / "3h ago" / "2d ago".
   static String relativeTime(String pubDate) {
     try {
-      final m = RegExp(
-        r'(\d{1,2}) (\w{3}) (\d{4}) (\d{2}):(\d{2}):(\d{2})',
-      ).firstMatch(pubDate);
+      final m = RegExp(r'(\d{1,2}) (\w{3}) (\d{4}) (\d{2}):(\d{2}):(\d{2})')
+          .firstMatch(pubDate);
       if (m == null) return '';
       final month = _months[m.group(2)!] ?? 1;
       final dt = DateTime.utc(

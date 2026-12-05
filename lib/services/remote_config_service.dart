@@ -40,11 +40,11 @@ class RewardOption {
   });
 
   factory RewardOption.fromJson(Map<String, dynamic> j) => RewardOption(
-        id: (j['id'] ?? '').toString(),
-        label: (j['label'] ?? '').toString(),
-        adsRequired: (j['ads_required'] as num?)?.toInt() ?? 2,
-        coins: (j['coins'] as num?)?.toInt() ?? 50,
-      );
+    id: (j['id'] ?? '').toString(),
+    label: (j['label'] ?? '').toString(),
+    adsRequired: (j['ads_required'] as num?)?.toInt() ?? 2,
+    coins: (j['coins'] as num?)?.toInt() ?? 50,
+  );
 }
 
 /// Sponsored-ad card (Home + tools list). EXACT rule copied from TJ Earn
@@ -144,8 +144,7 @@ class TtsConfig {
     this.voices = const ['aoede', 'charon', 'asad', 'uzma'],
     this.coinsPerMinute = 50,
     this.dailyCap = 10,
-    this.proxyUrl =
-        'https://nigraan-tv-tts-proxy.mithubhattijani.workers.dev',
+    this.proxyUrl = 'https://nigraan-tv-tts-proxy.mithubhattijani.workers.dev',
   });
 
   final bool geminiEnabled;
@@ -169,8 +168,10 @@ class TtsConfig {
     final rawVoices = j['voices'];
     List<String> voices = const ['aoede', 'charon', 'asad', 'uzma'];
     if (rawVoices is List) {
-      final parsed =
-          rawVoices.map((v) => v.toString()).where((v) => v.isNotEmpty).toList();
+      final parsed = rawVoices
+          .map((v) => v.toString())
+          .where((v) => v.isNotEmpty)
+          .toList();
       if (parsed.isNotEmpty) voices = parsed;
     }
     final proxyUrl = (j['proxy_url'] ?? '').toString().trim();
@@ -215,36 +216,191 @@ class UnityConfig {
       gameId: s(j['game_id'], '800438808'),
       rewardedPlacementId: s(j['rewarded_placement_id'], 'BP_Rewarded_Android'),
       bannerPlacementId: s(j['banner_placement_id'], 'BP_Banner_Android'),
-      appOpenPlacementId:
-          s(j['app_open_placement_id'], 'BP_Interstitial_Android'),
+      appOpenPlacementId: s(
+        j['app_open_placement_id'],
+        'BP_Interstitial_Android',
+      ),
     );
   }
 }
 
-/// Site feeds the app reads (ticker, article list, briefing).
+/// Site feed the app reads (ticker + article list).
 class FeedsConfig {
-  const FeedsConfig({
-    this.rssUrl = 'https://nigraantv.xyz/rss.xml',
-    this.briefingJsonUrl = 'https://nigraantv.xyz/briefing.json',
-    this.briefingMp3Url = 'https://nigraantv.xyz/briefing.mp3',
-  });
+  const FeedsConfig({this.rssUrl = 'https://nigraantv.xyz/rss.xml'});
 
   final String rssUrl;
-  final String briefingJsonUrl;
-  final String briefingMp3Url;
 
   factory FeedsConfig.fromJson(Map<String, dynamic> j) {
-    String s(Object? v, String dflt) {
-      final t = (v ?? '').toString().trim();
-      return t.isEmpty ? dflt : t;
+    final rssUrl = (j['rss_url'] ?? '').toString().trim();
+    return FeedsConfig(
+      rssUrl: rssUrl.isEmpty ? 'https://nigraantv.xyz/rss.xml' : rssUrl,
+    );
+  }
+}
+
+/// One owner banner in the Home swipe carousel.
+///
+/// The website admin panel changes these through the
+/// `advertising_banner.banners` list in audio-box.json. Tapping a
+/// banner uses its admin-panel [actionUrl] (normally a wa.me link);
+/// empty/invalid values fall back to the existing WhatsApp contact.
+/// [fallbackAsset] is bundled so the two launch
+/// banners still show offline or before the website files are live.
+class AdvertisingBannerItem {
+  const AdvertisingBannerItem({
+    required this.id,
+    required this.imageUrl,
+    this.actionUrl = '',
+    required this.fallbackAsset,
+    this.aspectRatio,
+  });
+
+  final String id;
+  final String imageUrl;
+  final String actionUrl;
+  final String fallbackAsset;
+
+  /// Width / height. Optional in remote config: the widget also learns
+  /// the intrinsic ratio from the loaded image. Supplying it lets the
+  /// carousel reserve the exact flexible height immediately.
+  final double? aspectRatio;
+}
+
+/// Owner advertising carousel shown at the top of Home.
+///
+/// Remote schema (audio-box.json):
+/// {
+///   "advertising_banner": {
+///     "enabled": true,
+///     "version": 1,
+///     "autoplay_seconds": 6,
+///     "banners": [
+///       {"id":"nigraan-tv","image_url":"https://.../banner-1.jpg",
+///        "action_url":"","aspect_ratio":1.378},
+///       {"id":"representatives","image_url":"https://.../banner-2.jpg",
+///        "action_url":"","aspect_ratio":0.914}
+///     ]
+///   }
+/// }
+///
+/// Increment `version` when replacing an image at the same URL; the app
+/// appends it as a cache-busting query value. A legacy single
+/// `image_url` / `action_url` pair is also accepted.
+class AdvertisingBannerConfig {
+  const AdvertisingBannerConfig({
+    this.enabled = true,
+    this.version = 1,
+    this.autoplaySeconds = 6,
+    this.banners = defaultBanners,
+  });
+
+  static const defaultBanners = <AdvertisingBannerItem>[
+    AdvertisingBannerItem(
+      id: 'nigraan-tv',
+      imageUrl: 'https://nigraantv.xyz/apps/banners/magic-box-banner-1-v1.jpg',
+      fallbackAsset: 'assets/images/banner_nigraan_tv.jpg',
+      aspectRatio: 1080 / 784,
+    ),
+    AdvertisingBannerItem(
+      id: 'representatives',
+      imageUrl: 'https://nigraantv.xyz/apps/banners/magic-box-banner-2-v1.jpg',
+      fallbackAsset: 'assets/images/banner_representatives.jpg',
+      aspectRatio: 992 / 1085,
+    ),
+  ];
+
+  final bool enabled;
+  final int version;
+  final int autoplaySeconds;
+  final List<AdvertisingBannerItem> banners;
+
+  factory AdvertisingBannerConfig.fromJson(Map<String, dynamic> j) {
+    final versionValue = j['version'];
+    final version = versionValue is num
+        ? versionValue.toInt()
+        : int.tryParse((versionValue ?? '').toString()) ?? 1;
+    final autoplayValue = j['autoplay_seconds'];
+    final autoplaySeconds = autoplayValue is num
+        ? autoplayValue.toInt()
+        : int.tryParse((autoplayValue ?? '').toString()) ?? 6;
+
+    final parsed = <AdvertisingBannerItem>[];
+    void addItem(Object? raw, int index) {
+      String imageUrl = '';
+      String actionUrl = '';
+      String id = 'banner-${index + 1}';
+      double? aspectRatio;
+      if (raw is String) {
+        imageUrl = raw.trim();
+      } else if (raw is Map) {
+        final map = Map<String, dynamic>.from(raw);
+        imageUrl = (map['image_url'] ?? '').toString().trim();
+        actionUrl = (map['action_url'] ?? '').toString().trim();
+        final rawId = (map['id'] ?? '').toString().trim();
+        if (rawId.isNotEmpty) id = rawId;
+        final rawAspect = map['aspect_ratio'];
+        aspectRatio = rawAspect is num
+            ? rawAspect.toDouble()
+            : double.tryParse((rawAspect ?? '').toString());
+        if (aspectRatio != null &&
+            (!aspectRatio.isFinite || aspectRatio <= 0)) {
+          aspectRatio = null;
+        }
+      }
+      final uri = Uri.tryParse(imageUrl);
+      if (uri == null ||
+          !(uri.scheme == 'https' || uri.scheme == 'http') ||
+          uri.host.isEmpty) {
+        return;
+      }
+      final fallback =
+          defaultBanners[index % defaultBanners.length].fallbackAsset;
+      parsed.add(
+        AdvertisingBannerItem(
+          id: id,
+          imageUrl: imageUrl,
+          actionUrl: actionUrl,
+          fallbackAsset: fallback,
+          aspectRatio:
+              aspectRatio ??
+              (index < defaultBanners.length
+                  ? defaultBanners[index].aspectRatio
+                  : null),
+        ),
+      );
     }
 
-    return FeedsConfig(
-      rssUrl: s(j['rss_url'], 'https://nigraantv.xyz/rss.xml'),
-      briefingJsonUrl:
-          s(j['briefing_json_url'], 'https://nigraantv.xyz/briefing.json'),
-      briefingMp3Url:
-          s(j['briefing_mp3_url'], 'https://nigraantv.xyz/briefing.mp3'),
+    final rawBanners = j['banners'];
+    if (rawBanners is List) {
+      for (var i = 0; i < rawBanners.length; i++) {
+        addItem(rawBanners[i], i);
+      }
+    }
+    if (parsed.isEmpty) {
+      // Legacy one-banner shape from the first admin-panel draft.
+      addItem({
+        'id': 'advertising',
+        'image_url': j['image_url'],
+        'action_url': j['action_url'],
+        'aspect_ratio': j['aspect_ratio'],
+      }, 0);
+    }
+
+    // The two Home banners are mandatory: a remote list with fewer
+    // than two valid items is completed from the bundled defaults,
+    // and enabled=false cannot hide the carousel.
+    final banners = List<AdvertisingBannerItem>.of(parsed);
+    for (final fallback in defaultBanners) {
+      if (banners.length >= 2) break;
+      if (!banners.any((b) => b.id == fallback.id)) {
+        banners.add(fallback);
+      }
+    }
+    return AdvertisingBannerConfig(
+      enabled: true,
+      version: version < 0 ? 0 : version,
+      autoplaySeconds: autoplaySeconds < 0 ? 0 : autoplaySeconds,
+      banners: banners,
     );
   }
 }
@@ -270,7 +426,6 @@ class RemoteConfig {
       'home': true,
       'tts_studio': true,
       'tools': true,
-      'briefing': true,
       'speech_writer': true,
       'converter': true,
       'my_audio': true,
@@ -295,7 +450,7 @@ class RemoteConfig {
     this.tickerDirection = 'from_left',
     this.ribbon = const RibbonConfig(),
     this.downloadAdsRequired = 2,
-    this.advertisingBannerEnabled = true,
+    this.advertisingBanner = const AdvertisingBannerConfig(),
     this.launcherIcon = 'default',
   });
 
@@ -320,7 +475,7 @@ class RemoteConfig {
   /// Unity Game ID + placement IDs (no rebuild to change them).
   final UnityConfig unity;
 
-  /// Site feeds (ticker, articles, briefing).
+  /// Site feed (ticker + articles).
   final FeedsConfig feeds;
 
   /// Splash poster picture.
@@ -341,9 +496,10 @@ class RemoteConfig {
   /// two-ad rule). Skip ANY ad = no delivery.
   final int downloadAdsRequired;
 
-  /// Home-screen advertising banner (chairman's photo + WhatsApp).
-  /// Off hides the banner; the Help row at the bottom stays.
-  final bool advertisingBannerEnabled;
+  /// Home owner-banner carousel + For Advertising WhatsApp action.
+  final AdvertisingBannerConfig advertisingBanner;
+
+  bool get advertisingBannerEnabled => advertisingBanner.enabled;
 
   /// Launcher icon id ("default" | "classic"). Bundled icons only —
   /// a brand-new image needs one build to enter a slot. Changeable
@@ -360,7 +516,6 @@ class RemoteConfig {
       'home': true,
       'tts_studio': true,
       'tools': true,
-      'briefing': true,
       'speech_writer': true,
       'converter': true,
       'my_audio': true,
@@ -415,19 +570,13 @@ class RemoteConfig {
         if (v >= 0) downloadAdsRequired = v;
       }
     }
-    final advertisingBannerEnabled =
-        (j['advertising_banner'] is Map<String, dynamic>)
-            ? (j['advertising_banner'] as Map<String, dynamic>)['enabled'] !=
-                false
-            : true;
 
     return RemoteConfig(
       adsEnabled: j['ads_enabled'] != false,
       banners: banners,
-      appOpenAdEnabled:
-          (j['app_open_ad'] is Map<String, dynamic>)
-              ? (j['app_open_ad'] as Map<String, dynamic>)['enabled'] != false
-              : true,
+      appOpenAdEnabled: (j['app_open_ad'] is Map<String, dynamic>)
+          ? (j['app_open_ad'] as Map<String, dynamic>)['enabled'] != false
+          : true,
       rewardedEnabled: rewardedEnabled,
       rewardedOptions: options,
       sponsoredAd: j['sponsored_ad'] is Map<String, dynamic>
@@ -452,7 +601,8 @@ class RemoteConfig {
       splash: j['splash'] is Map<String, dynamic>
           ? SplashConfig.fromJson(j['splash'] as Map<String, dynamic>)
           : const SplashConfig(),
-      tickerDirection: (j['ticker'] is Map<String, dynamic> &&
+      tickerDirection:
+          (j['ticker'] is Map<String, dynamic> &&
               ((j['ticker'] as Map<String, dynamic>)['direction'] ==
                       'from_right' ||
                   (j['ticker'] as Map<String, dynamic>)['direction'] ==
@@ -463,7 +613,11 @@ class RemoteConfig {
           ? RibbonConfig.fromJson(j['ribbon'] as Map<String, dynamic>)
           : const RibbonConfig(),
       downloadAdsRequired: downloadAdsRequired,
-      advertisingBannerEnabled: advertisingBannerEnabled,
+      advertisingBanner: j['advertising_banner'] is Map<String, dynamic>
+          ? AdvertisingBannerConfig.fromJson(
+              j['advertising_banner'] as Map<String, dynamic>,
+            )
+          : const AdvertisingBannerConfig(),
       launcherIcon: (j['launcher_icon'] ?? '').toString(),
     );
   }
@@ -481,8 +635,9 @@ class RemoteConfigService {
   static const Duration _fetchTimeout = Duration(seconds: 8);
   static const Duration refreshInterval = Duration(seconds: 60);
 
-  final ValueNotifier<RemoteConfig> notifier =
-      ValueNotifier(const RemoteConfig());
+  final ValueNotifier<RemoteConfig> notifier = ValueNotifier(
+    const RemoteConfig(),
+  );
 
   RemoteConfig get config => notifier.value;
 
@@ -508,10 +663,7 @@ class RemoteConfigService {
 
   void startPolling() {
     _pollTimer?.cancel();
-    _pollTimer = Timer.periodic(
-      refreshInterval,
-      (_) => unawaited(_refresh()),
-    );
+    _pollTimer = Timer.periodic(refreshInterval, (_) => unawaited(_refresh()));
   }
 
   void dispose() {
@@ -536,8 +688,17 @@ class RemoteConfigService {
     if (_refreshing) return;
     _refreshing = true;
     try {
+      final uri = Uri.parse(_url).replace(
+        queryParameters: {
+          ...Uri.parse(_url).queryParameters,
+          '_': DateTime.now().millisecondsSinceEpoch.toString(),
+        },
+      );
       final res = await http
-          .get(Uri.parse(_url))
+          .get(
+            uri,
+            headers: const {'Cache-Control': 'no-cache', 'Pragma': 'no-cache'},
+          )
           .timeout(_fetchTimeout);
       if (res.statusCode != 200) return;
       // ENCODING FIX (15 Nov 2026): same as RssService — the site sends

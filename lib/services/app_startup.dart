@@ -90,7 +90,7 @@ class AppStartup {
     // Minimum splash time so the picture and the 1-100 count are
     // actually seen: a fast launch would otherwise flash past.
     final elapsed = DateTime.now().difference(started);
-    const minSplash = Duration(milliseconds: 2200);
+    const minSplash = Duration(milliseconds: 2500);
     if (elapsed < minSplash) {
       await Future.delayed(minSplash - elapsed);
     }

@@ -6,12 +6,9 @@
 //   - live paid banner: the advertiser's image + remaining-time
 //     countdown; tap the image to open the advertiser's contact, and
 //     a small Report button files a banner_reports row.
-//   - free: the owner's banner (existing AdvertisingBanner, still
-//     gated by the advertising_banner remote-config switch) + an
-//     "Advertise here — 200 coins" prompt that opens the booking flow.
-//     When the switch is off the owner's banner hides as before and
-//     only the prompt shows — the switch controls the owner's banner,
-//     never paid banners.
+//   - free: an "Advertise here — 200 coins" prompt that opens the
+//     booking flow. The owner's mandatory swipe carousel is separate
+//     at the top of Home, so it is never hidden by a paid booking.
 //   - my pending / rejected booking for this slot: a compact status
 //     line on the slot ("Pending review" / "Rejected — 200 coins
 //     refunded" + reason when present).
@@ -31,8 +28,6 @@ import 'package:url_launcher/url_launcher.dart';
 
 import '../services/coins_service.dart';
 import '../services/paid_banner_service.dart';
-import '../services/remote_config_service.dart';
-import 'advertising_banner.dart';
 
 class PaidBannerSlot extends StatefulWidget {
   /// 'top' or 'bottom'.
@@ -159,21 +154,15 @@ class _PaidBannerSlotState extends State<PaidBannerSlot>
     );
     if (reason == null || !mounted) return;
     try {
-      await PaidBannerService.reportBanner(
-        bannerId: banner.id,
-        reason: reason,
-      );
+      await PaidBannerService.reportBanner(bannerId: banner.id, reason: reason);
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('Reported — the owner will review it.'),
-        ),
+        const SnackBar(content: Text('Reported — the owner will review it.')),
       );
     } on PaidBannerException catch (e) {
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text(e.message)),
-      );
+      ScaffoldMessenger.of(context)
+          .showSnackBar(SnackBar(content: Text(e.message)));
     }
   }
 
@@ -197,10 +186,7 @@ class _PaidBannerSlotState extends State<PaidBannerSlot>
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        if (live != null)
-          _buildLiveBanner(live)
-        else
-          _buildFreeSlot(),
+        if (live != null) _buildLiveBanner(live) else _buildFreeSlot(),
         if (mine != null && mine.isPending)
           _buildStatusLine(
             'Pending review — your ad is waiting for approval.',
@@ -239,16 +225,18 @@ class _PaidBannerSlotState extends State<PaidBannerSlot>
             onTap: () => _openContact(banner.contact),
             child: Stack(
               children: [
-                Image.network(
-                  banner.imageUrl,
-                  height: 120,
-                  width: double.infinity,
-                  fit: BoxFit.cover,
-                  errorBuilder: (_, _, _) => Container(
-                    height: 120,
-                    color: Colors.grey.shade200,
-                    alignment: Alignment.center,
-                    child: const Icon(Icons.image_not_supported),
+                ConstrainedBox(
+                  constraints: const BoxConstraints(maxHeight: 360),
+                  child: Image.network(
+                    banner.imageUrl,
+                    width: double.infinity,
+                    fit: BoxFit.contain,
+                    errorBuilder: (_, _, _) => Container(
+                      height: 160,
+                      color: Colors.grey.shade200,
+                      alignment: Alignment.center,
+                      child: const Icon(Icons.image_not_supported),
+                    ),
                   ),
                 ),
                 Positioned(
@@ -314,28 +302,12 @@ class _PaidBannerSlotState extends State<PaidBannerSlot>
   }
 
   Widget _buildFreeSlot() {
-    return ValueListenableBuilder<RemoteConfig>(
-      valueListenable: RemoteConfigService.instance.notifier,
-      builder: (context, cfg, _) {
-        return Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            // Owner's banner, unchanged, still gated by the
-            // advertising_banner remote-config switch. Paid slots are
-            // not gated by it — the prompt below always shows.
-            if (cfg.advertisingBannerEnabled)
-              AdvertisingBanner(lang: widget.lang),
-            const SizedBox(height: 8),
-            OutlinedButton.icon(
-              onPressed: _startBooking,
-              icon: const Icon(Icons.campaign_outlined, size: 18),
-              label: Text(
-                'Advertise here — 200 coins · 2 hours ($_slotLabel slot)',
-              ),
-            ),
-          ],
-        );
-      },
+    // Self-promotion stays available in both slots. The mandatory
+    // owner carousel lives separately above the hero tools.
+    return OutlinedButton.icon(
+      onPressed: _startBooking,
+      icon: const Icon(Icons.campaign_outlined, size: 18),
+      label: Text('Advertise here — 200 coins · 2 hours ($_slotLabel slot)'),
     );
   }
 }
@@ -418,9 +390,7 @@ class _BookingDialogState extends State<_BookingDialog> {
     }
     final contact = _contactController.text.trim();
     if (contact.isEmpty) {
-      setState(
-        () => _error = 'Enter a WhatsApp number or link for your ad.',
-      );
+      setState(() => _error = 'Enter a WhatsApp number or link for your ad.');
       return;
     }
     if (PaidBannerService.checkBadWords(contact) != null) {
@@ -486,7 +456,7 @@ class _BookingDialogState extends State<_BookingDialog> {
                     _bytes!,
                     height: 90,
                     width: double.infinity,
-                    fit: BoxFit.cover,
+                    fit: BoxFit.contain,
                   ),
                 ),
               const SizedBox(height: 4),
@@ -592,9 +562,8 @@ class _ReportDialogState extends State<_ReportDialog> {
         FilledButton(
           onPressed: () {
             final reason = _reasonController.text.trim();
-            Navigator.of(context).pop(
-              reason.isEmpty ? 'inappropriate' : reason,
-            );
+            Navigator.of(context)
+                .pop(reason.isEmpty ? 'inappropriate' : reason);
           },
           child: const Text('Report'),
         ),

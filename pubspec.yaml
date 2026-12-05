@@ -2,7 +2,7 @@ name: audio_box
 description: "Magic Box From Jaani — text-to-speech studio by Nigraan TV. Type text, get audio (Gemini + Edge voices), earn coins by watching Unity rewarded ads."
 publish_to: 'none'
 
-version: 1.0.16+17
+version: 1.0.17+18
 
 environment:
   sdk: ^3.13.7
@@ -26,7 +26,7 @@ dependencies:
   # 13.x, so audio_download_service.dart uses SharePlus.instance.
   share_plus: ^13.0.0
   crypto: ^3.0.6
-  # Audio playback for generated files + the news briefing stream.
+  # Audio playback for generated files.
   audioplayers: ^6.4.0
   # In-app update: open the APK download URL + article links.
   url_launcher: ^6.2.5
@@ -84,7 +84,8 @@ flutter:
   uses-material-design: true
   assets:
     - assets/images/splash.jpg
-    - assets/images/owner.jpg
+    - assets/images/banner_nigraan_tv.jpg
+    - assets/images/banner_representatives.jpg
 
   # Caption fonts (v1.0.6): bundled so captions render the same on
   # every phone. Jameel Noori Nastaleeq Kasheeda is the channel's own

@@ -8,8 +8,7 @@ import 'package:flutter/material.dart';
 ///
 /// [onPlayRequested] is consulted BEFORE a fresh playback starts
 /// (not on pause/resume): when it returns false, playback does not
-/// start. Used by the News Briefing (v1.0.15) to charge 10 coins per
-/// listen — the first play press of a session.
+/// start. Callers can use it to gate the first play press.
 class AudioPlayerBar extends StatefulWidget {
   final File? file;
   final String? url;
@@ -69,8 +68,7 @@ class _AudioPlayerBarState extends State<AudioPlayerBar> {
       if (_position > Duration.zero && _position < _duration) {
         await _player.resume();
       } else {
-        // Fresh play (not a resume): let the caller gate it first
-        // (v1.0.15 — BriefingScreen charges 10 coins per listen).
+        // Fresh play (not a resume): let the caller gate it first.
         if (widget.onPlayRequested != null) {
           final allowed = await widget.onPlayRequested!();
           if (!allowed) return;

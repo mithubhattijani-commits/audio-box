@@ -73,6 +73,8 @@ class CaptionDraftService {
     required bool dualLanguage,
     required String presetId,
     required int selectedIndex,
+    String animation = '',
+    bool proUnlocked = false,
   }) {
     return {
       'filePath': filePath,
@@ -90,6 +92,8 @@ class CaptionDraftService {
       'dualLanguage': dualLanguage,
       'presetId': presetId,
       'selectedIndex': selectedIndex,
+      'animation': animation,
+      'proUnlocked': proUnlocked,
       'savedAt': DateTime.now().millisecondsSinceEpoch,
     };
   }

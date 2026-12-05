@@ -42,7 +42,12 @@ class _MainShellState extends State<MainShell> with WidgetsBindingObserver {
   int _index = 0;
   bool _appOpenAttempted = false;
 
-  static const List<String> _zones = ['home', 'tts_studio', 'coins', 'my_audio'];
+  static const List<String> _zones = [
+    'home',
+    'tts_studio',
+    'coins',
+    'my_audio',
+  ];
 
   @override
   void initState() {
@@ -114,8 +119,10 @@ class _MainShellState extends State<MainShell> with WidgetsBindingObserver {
           bottomNavigationBar: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
-              // Passive banner, zone follows the current tab.
-              UnityBannerAdWidget(zone: _zones[_index]),
+              // Exactly one Unity banner above the tabs. On Home it
+              // is mandatory/always reserved; other tabs follow
+              // their remote zone switches.
+              UnityBannerAdWidget(zone: _zones[_index], forceShow: _index == 0),
               BottomNavigationBar(
                 currentIndex: _index,
                 onTap: _goToTab,

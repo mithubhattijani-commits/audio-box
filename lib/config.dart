@@ -66,11 +66,8 @@ class AppConfig {
   static const versionManifestUrl =
       'https://nigraantv.xyz/apps/audio-box-version.json';
 
-  /// Nigraan TV site feeds used by the ticker, article list, Article
-  /// Listen + News Briefing. DEFAULTS only — the remote config
-  /// (feeds.rss_url / briefing_json_url / briefing_mp3_url) overrides
-  /// them at runtime, so the feeds can change without a rebuild.
+  /// Nigraan TV RSS feed used by the ticker and article list.
+  /// DEFAULT only — remote config `feeds.rss_url` overrides it at
+  /// runtime, so the feed can change without a rebuild.
   static const siteRssUrl = 'https://nigraantv.xyz/rss.xml';
-  static const briefingJsonUrl = 'https://nigraantv.xyz/briefing.json';
-  static const briefingMp3Url = 'https://nigraantv.xyz/briefing.mp3';
 }

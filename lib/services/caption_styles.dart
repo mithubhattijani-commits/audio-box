@@ -1,7 +1,7 @@
 /// Caption styles for the Audio Box caption tools (v1.0.6, presets +
 /// FX in v1.0.10).
 ///
-/// CapCut-style professional captions: 10 styles, English + Urdu,
+/// CapCut-style professional captions: free + Pro styles, English + Urdu,
 /// word-by-word karaoke, pop, typewriter — the same looks creators
 /// use on Reels/TikTok, plus the Nigraan TV reel style (green spoken
 /// word, like the channel's own reels).
@@ -34,6 +34,38 @@ enum CaptionAnimation {
 
   /// Whole line appears at once, no word animation.
   flash,
+
+  /// One word at a time with an elastic bounce-in (Pro styles).
+  bounce,
+
+  /// Words rise into place one by one and stay (Pro styles).
+  slideUp,
+
+  /// Karaoke line with a coloured glow on the spoken word (Pro).
+  glow,
+}
+
+/// Caption pricing (v1.0.17 user rule).
+///
+/// Generating captions for one media file/video costs exactly
+/// [generationCoins], whichever engine is used and however long the
+/// file is (within the existing 10-minute limit). Choosing a Pro
+/// font/style/preset adds [proStyleCoins] once for that project;
+/// further Pro changes on the same project are then free. This
+/// once-per-project rule is deliberate double-charge protection.
+class CaptionPricing {
+  static const int generationCoins = 100;
+  static const int proStyleCoins = 50;
+
+  static bool isProSelection({
+    required CaptionStyle style,
+    required CaptionFont font,
+  }) => style.requiresPro || font.isPro;
+
+  static int generationTotal({
+    required bool proSelected,
+    required bool proUnlocked,
+  }) => generationCoins + (proSelected && !proUnlocked ? proStyleCoins : 0);
 }
 
 enum CaptionPosition { top, middle, bottom }
@@ -85,6 +117,14 @@ class CaptionStyle {
   /// preset/style pick also switches the typeface.
   final String fontId;
 
+  /// Pro styles add the one-time-per-project Pro charge when the
+  /// project has not already unlocked Pro.
+  final bool isPro;
+
+  /// Extra letter spacing in logical px (preview; ASS uses its
+  /// closest spacing value).
+  final double letterSpacing;
+
   /// Scale of the highlighted word (Spotlight = 1.25).
   final double highlightScale;
 
@@ -106,7 +146,13 @@ class CaptionStyle {
     required this.position,
     this.highlightScale = 1.0,
     this.fontId = '',
+    this.isPro = false,
+    this.letterSpacing = 0,
   });
+
+  /// True when this style itself is Pro or it switches to a Pro font.
+  bool get requiresPro =>
+      isPro || (fontId.isNotEmpty && CaptionFonts.byId(fontId).isPro);
 }
 
 class CaptionStyles {
@@ -121,6 +167,10 @@ class CaptionStyles {
   static const int blue = 0xFF3D5AFE; // Nigraan ticker blue
   static const int cyan = 0xFF00E5FF;
   static const int gold = 0xFFFFD76A; // Urdu styles (ported from Jaani)
+  static const int orange = 0xFFFF7A1A;
+  static const int pink = 0xFFFF2E88;
+  static const int purple = 0xFF8B5CF6;
+  static const int teal = 0xFF00D6C9;
 
   /// Highlight colour choices offered in the style controls.
   static const List<int> highlightChoices = [
@@ -130,6 +180,10 @@ class CaptionStyles {
     cyan,
     red,
     blue,
+    orange,
+    pink,
+    purple,
+    gold,
   ];
 
   /// The 11 styles, in picker order. `nigraan` first = the default.
@@ -326,6 +380,106 @@ class CaptionStyles {
       position: CaptionPosition.middle,
       fontId: 'gulzar',
     ),
+    // ---- Pro styles (v1.0.17) ----
+    // Visibly distinct CapCut-like looks, not renamed copies: neon
+    // glow karaoke, sunset one-word punch, gold ribbon, elastic
+    // bounce, rising words and an Urdu royal treatment. Selecting
+    // any of these (or a Pro font) is the 50-coin Pro unlock.
+    CaptionStyle(
+      id: 'pro_neon_glow',
+      nameEn: 'Neon Glow Pro',
+      nameUr: 'نیون گلو پرو',
+      animation: CaptionAnimation.glow,
+      textColor: white,
+      highlightColor: cyan,
+      shadow: true,
+      fontSizePx: 23,
+      fontSizePt: 54,
+      position: CaptionPosition.middle,
+      highlightScale: 1.14,
+      fontId: 'montserrat',
+      isPro: true,
+      letterSpacing: 0.4,
+    ),
+    CaptionStyle(
+      id: 'pro_sunset_punch',
+      nameEn: 'Sunset Punch Pro',
+      nameUr: 'سن سیٹ پنچ پرو',
+      animation: CaptionAnimation.pop,
+      textColor: white,
+      highlightColor: orange,
+      outline: true,
+      shadow: true,
+      uppercase: true,
+      fontSizePx: 32,
+      fontSizePt: 68,
+      position: CaptionPosition.middle,
+      fontId: 'anton',
+      isPro: true,
+      letterSpacing: 0.8,
+    ),
+    CaptionStyle(
+      id: 'pro_gold_ribbon',
+      nameEn: 'Gold Ribbon Pro',
+      nameUr: 'گولڈ ربن پرو',
+      animation: CaptionAnimation.flash,
+      textColor: black,
+      highlightColor: black,
+      backgroundColor: gold,
+      fontSizePx: 21,
+      fontSizePt: 50,
+      position: CaptionPosition.bottom,
+      fontId: 'poppins',
+      isPro: true,
+    ),
+    CaptionStyle(
+      id: 'pro_bounce_words',
+      nameEn: 'Bounce Words Pro',
+      nameUr: 'باؤنس ورڈز پرو',
+      animation: CaptionAnimation.bounce,
+      textColor: white,
+      highlightColor: pink,
+      outline: true,
+      shadow: true,
+      uppercase: true,
+      fontSizePx: 31,
+      fontSizePt: 66,
+      position: CaptionPosition.middle,
+      fontId: 'bebas',
+      isPro: true,
+      letterSpacing: 1,
+    ),
+    CaptionStyle(
+      id: 'pro_slide_up',
+      nameEn: 'Slide Up Pro',
+      nameUr: 'سلائیڈ اپ پرو',
+      animation: CaptionAnimation.slideUp,
+      textColor: white,
+      highlightColor: teal,
+      backgroundColor: black70,
+      shadow: true,
+      fontSizePx: 22,
+      fontSizePt: 52,
+      position: CaptionPosition.bottom,
+      fontId: 'poppins',
+      isPro: true,
+    ),
+    CaptionStyle(
+      id: 'pro_urdu_royal',
+      nameEn: 'Urdu Royal Pro',
+      nameUr: 'اردو رائل پرو',
+      animation: CaptionAnimation.glow,
+      textColor: white,
+      highlightColor: gold,
+      outline: true,
+      shadow: true,
+      fontSizePx: 27,
+      fontSizePt: 60,
+      position: CaptionPosition.middle,
+      highlightScale: 1.12,
+      fontId: 'gulzar',
+      isPro: true,
+    ),
   ];
 
   static CaptionStyle byId(String id) =>
@@ -338,10 +492,8 @@ class CaptionStyles {
   // timings live on the segment; see CaptionService.wordStart /
   // wordEnd / activeWordIndex, which prefer them.
 
-  static List<String> wordsOf(String text) => text
-      .split(RegExp(r'\s+'))
-      .where((w) => w.isNotEmpty)
-      .toList();
+  static List<String> wordsOf(String text) =>
+      text.split(RegExp(r'\s+')).where((w) => w.isNotEmpty).toList();
 
   /// Index of the word being spoken at [positionSeconds], or -1 when
   /// there is no text / the position is outside the line.
@@ -394,10 +546,10 @@ class CaptionStyles {
 
   /// Size scale for the S/M/L control.
   static double sizeScale(CaptionSize size) => switch (size) {
-        CaptionSize.small => 0.8,
-        CaptionSize.medium => 1.0,
-        CaptionSize.large => 1.3,
-      };
+    CaptionSize.small => 0.8,
+    CaptionSize.medium => 1.0,
+    CaptionSize.large => 1.3,
+  };
 
   /// ASS colour: &HAABBGGRR (alpha inverted: 00 = opaque).
   static String assColor(int argb) {
@@ -419,6 +571,7 @@ class CaptionFont {
     required this.nameUr,
     required this.family,
     required this.isUrdu,
+    this.isPro = false,
   });
 
   final String id;
@@ -426,6 +579,10 @@ class CaptionFont {
   final String nameUr;
   final String? family;
   final bool isUrdu;
+
+  /// Display/royal typefaces are Pro fonts (v1.0.17). The house
+  /// Urdu font, system font and basic Noto Urdu fonts stay free.
+  final bool isPro;
 }
 
 class CaptionFonts {
@@ -453,6 +610,7 @@ class CaptionFonts {
     nameUr: 'بیباس نیو',
     family: 'BebasNeue',
     isUrdu: false,
+    isPro: true,
   );
 
   static const CaptionFont anton = CaptionFont(
@@ -461,6 +619,7 @@ class CaptionFonts {
     nameUr: 'اینٹن',
     family: 'Anton',
     isUrdu: false,
+    isPro: true,
   );
 
   static const CaptionFont montserrat = CaptionFont(
@@ -469,6 +628,7 @@ class CaptionFonts {
     nameUr: 'مونٹسیراٹ بلیک',
     family: 'Montserrat',
     isUrdu: false,
+    isPro: true,
   );
 
   static const CaptionFont poppins = CaptionFont(
@@ -477,6 +637,7 @@ class CaptionFonts {
     nameUr: 'پوپنز بولڈ',
     family: 'Poppins',
     isUrdu: false,
+    isPro: true,
   );
 
   // ---- Urdu registry fonts (v1.0.14, ported from Jaani Studio) ----
@@ -500,6 +661,7 @@ class CaptionFonts {
     nameUr: 'گلزار',
     family: 'Gulzar',
     isUrdu: true,
+    isPro: true,
   );
 
   static const CaptionFont notoNaskh = CaptionFont(
@@ -563,6 +725,10 @@ class CaptionPreset {
   final bool outline;
   final bool shadow;
   final bool background;
+
+  bool get requiresPro =>
+      CaptionStyles.byId(styleId).requiresPro ||
+      CaptionFonts.byId(fontId).isPro;
 }
 
 class CaptionPresets {
@@ -642,12 +808,54 @@ class CaptionPresets {
     background: false,
   );
 
+  static const CaptionPreset neonCreator = CaptionPreset(
+    id: 'neon_creator_pro',
+    nameEn: 'Neon Creator Pro',
+    nameUr: 'نیون کری ایٹر پرو',
+    styleId: 'pro_neon_glow',
+    position: CaptionPosition.middle,
+    size: CaptionSize.large,
+    fontId: 'montserrat',
+    highlightColor: CaptionStyles.cyan,
+    outline: false,
+    shadow: true,
+  );
+
+  static const CaptionPreset sunsetPunch = CaptionPreset(
+    id: 'sunset_punch_pro',
+    nameEn: 'Sunset Punch Pro',
+    nameUr: 'سن سیٹ پنچ پرو',
+    styleId: 'pro_sunset_punch',
+    position: CaptionPosition.middle,
+    size: CaptionSize.large,
+    fontId: 'anton',
+    highlightColor: CaptionStyles.orange,
+    outline: true,
+    shadow: true,
+  );
+
+  static const CaptionPreset urduRoyal = CaptionPreset(
+    id: 'urdu_royal_pro',
+    nameEn: 'Urdu Royal Pro',
+    nameUr: 'اردو رائل پرو',
+    styleId: 'pro_urdu_royal',
+    position: CaptionPosition.middle,
+    size: CaptionSize.large,
+    fontId: 'gulzar',
+    highlightColor: CaptionStyles.gold,
+    outline: true,
+    shadow: true,
+  );
+
   static const List<CaptionPreset> all = [
     nigraanNews,
     tiktokBold,
     clean,
     urduNastaleeq,
     urduKasheedaGold,
+    neonCreator,
+    sunsetPunch,
+    urduRoyal,
   ];
 
   static CaptionPreset byId(String id) =>

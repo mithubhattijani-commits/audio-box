@@ -47,12 +47,16 @@ class _CoinsScreenState extends State<CoinsScreen> {
       _message = null;
     });
     try {
-      final completed =
-          await UnityAdsService.showNRewardedAds(option.adsRequired);
+      final completed = await UnityAdsService.showNRewardedAds(
+        option.adsRequired,
+      );
       if (!mounted) return;
       if (!completed) {
         setState(() {
-          _message = AppStrings.tr('watch_both_ads', Localizations.localeOf(context));
+          _message = AppStrings.tr(
+            'watch_both_ads',
+            Localizations.localeOf(context),
+          );
         });
         return;
       }
@@ -114,8 +118,9 @@ class _CoinsScreenState extends State<CoinsScreen> {
             ),
             const SizedBox(height: 16),
             ElevatedButton.icon(
-              onPressed:
-                  widget.coins.canClaimDaily && !_busy ? _claimDaily : null,
+              onPressed: widget.coins.canClaimDaily && !_busy
+                  ? _claimDaily
+                  : null,
               icon: const Icon(Icons.card_giftcard),
               label: Text(AppStrings.tr('daily_coins', locale)),
             ),
@@ -144,9 +149,7 @@ class _CoinsScreenState extends State<CoinsScreen> {
                       Padding(
                         padding: const EdgeInsets.only(bottom: 12),
                         child: OutlinedButton.icon(
-                          onPressed: _busy
-                              ? null
-                              : () => _watchAds(option),
+                          onPressed: _busy ? null : () => _watchAds(option),
                           icon: const Icon(Icons.play_circle_filled),
                           label: Text(option.label),
                         ),
@@ -191,18 +194,22 @@ class _CoinsScreenState extends State<CoinsScreen> {
                 ),
                 trailing: const Icon(Icons.chevron_right),
                 onTap: () => Navigator.of(context).push(
-                  MaterialPageRoute(
-                    builder: (_) => const ShareEarnScreen(),
-                  ),
+                  MaterialPageRoute(builder: (_) => const ShareEarnScreen()),
                 ),
               ),
             ),
             const SizedBox(height: 16),
-            // AI Engines (v1.0.14, priced v1.0.15): on-device engines
-            // with manual download. The Whisper model (~74 MB)
-            // downloads once and then transcribes offline for 25
-            // coins per use.
+            // AI Engines (v1.0.14, caption pricing v1.0.17):
+            // on-device engines with manual download. The Whisper
+            // model (~74 MB) downloads once and then transcribes
+            // offline for 100 coins per file/video — the same
+            // caption-generation price as the server engine.
             const _EnginesSection(),
+            const SizedBox(height: 12),
+            const Text(
+              'Caption generation: 100 coins per file/video on either engine. Pro style/font/preset: +50 once per project. Burn-in (10/min) and caption translation (25/min) are charged separately.',
+              style: TextStyle(color: Colors.grey, fontSize: 12),
+            ),
             const SizedBox(height: 16),
             const Text(
               'Coins buy audio generation in this app (50 coins ≈ 1 minute). Coins are never cash and can never be withdrawn.',
@@ -215,12 +222,14 @@ class _CoinsScreenState extends State<CoinsScreen> {
   }
 }
 
-/// AI Engines section (v1.0.14, priced v1.0.15): on-device engines
-/// with manual download. Today there is one engine — Whisper tiny
-/// for offline transcription at 25 coins per use. The model (~74 MB)
-/// downloads once; after that the Caption Generator / Video Maker
-/// can transcribe offline, 25 coins flat. The server path keeps its
-/// exact current pricing (50 coins/min).
+/// AI Engines section (v1.0.14, caption pricing v1.0.17):
+/// on-device engines with manual download. Today there is one
+/// engine — Whisper tiny for offline transcription at 100 coins
+/// per file/video. The model (~74 MB) downloads once; after that
+/// the Caption Generator / Video Maker can transcribe offline.
+/// The server engine costs the same 100 coins per file/video.
+/// A Pro style/font/preset adds 50 coins once per project, while
+/// burn-in (10/min) and caption translation (25/min) stay separate.
 class _EnginesSection extends StatefulWidget {
   const _EnginesSection();
 
@@ -307,7 +316,7 @@ class _EnginesSectionState extends State<_EnginesSection> {
                         style: TextStyle(fontWeight: FontWeight.w600),
                       ),
                       Text(
-                        '25 coins per transcription, offline',
+                        '100 coins per file/video, offline',
                         style: TextStyle(color: Colors.grey, fontSize: 13),
                       ),
                     ],

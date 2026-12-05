@@ -7,6 +7,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:whisper_ggml_plus/whisper_ggml_plus.dart';
 
 import 'caption_service.dart';
+import 'caption_styles.dart';
 import 'coins_service.dart';
 
 /// On-device transcription (v1.0.14) — Whisper tiny via whisper.cpp,
@@ -25,8 +26,8 @@ import 'coins_service.dart';
 /// - Cost: [transcriptionCostCoins] coins flat per transcription
 ///   (v1.0.15 — charged by the caller via [transcribeCharged], same
 ///   charge-then-work + refund-on-failure pattern as the server
-///   path). The one-time ~74 MB model download stays free. The
-///   server path keeps its exact current pricing (50/min, cap 500).
+///   path). The one-time ~74 MB model download stays free. Both
+///   engines now cost the same 100 coins per file/video.
 /// - [transcribe] returns the same [CaptionSegment] list (with real
 ///   word timings from a word-level pass) the proxy path returns, so
 ///   the Generator / Video Maker screens can switch engines without
@@ -60,11 +61,10 @@ class OnDeviceTranscriptionService {
   /// first success).
   static const int approxModelBytes = knownModelBytes;
 
-  /// Coins charged per transcription (v1.0.15): flat, any length up
-  /// to the 10-minute limit — the same 25-coin flat Jaani Studio
-  /// charges for its on-device Whisper. The model download itself
-  /// stays free.
-  static const int transcriptionCostCoins = 25;
+  /// Coins charged per transcription (v1.0.17): exactly 100 for
+  /// one file/video, any length up to the 10-minute limit. The
+  /// model download itself stays free.
+  static const int transcriptionCostCoins = CaptionPricing.generationCoins;
 
   /// Makes sure the tiny model exists at the plugin's model path.
   /// Downloads to a `.part` file first and renames on success.
@@ -244,7 +244,9 @@ class OnDeviceTranscriptionService {
           final withWords = <CaptionSegment>[];
           for (final seg in segments) {
             final segWords = words
-                .where((w) => w.start >= seg.start - 0.05 && w.end <= seg.end + 0.05)
+                .where(
+                  (w) => w.start >= seg.start - 0.05 && w.end <= seg.end + 0.05,
+                )
                 .toList();
             withWords.add(seg.copyWith(words: segWords));
           }
@@ -263,24 +265,25 @@ class OnDeviceTranscriptionService {
     }
   }
 
-  /// Charge-then-transcribe, in that order (same pattern as
-  /// [CaptionService.transcribeCharged]): the flat
-  /// [transcriptionCostCoins] is checked and spent BEFORE any work.
-  /// If transcription then fails, the spend is refunded in full.
-  /// Throws [InsufficientCoinsException] when the balance is too low
-  /// (nothing is spent in that case).
+  /// Charge-then-transcribe: 100 coins for this one file/video,
+  /// plus [extraCoins] for a locked Pro style/font included in the
+  /// same single charge. Refunded in full on failure.
   static Future<List<CaptionSegment>> transcribeCharged({
     required CoinsService coins,
     required File file,
     required String lang,
     void Function(double progress)? onModelDownloadProgress,
     void Function(double progress)? onProgress,
+    int extraCoins = 0,
   }) async {
-    const cost = transcriptionCostCoins;
+    final cost = transcriptionCostCoins + extraCoins;
     if (!coins.canAfford(cost)) {
       throw InsufficientCoinsException(cost);
     }
-    final spent = await coins.spend(cost, reason: 'caption_ondevice');
+    final spent = await coins.spend(
+      cost,
+      reason: extraCoins > 0 ? 'caption_ondevice_pro' : 'caption_ondevice',
+    );
     if (!spent) {
       throw InsufficientCoinsException(cost);
     }
