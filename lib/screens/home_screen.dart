@@ -131,6 +131,45 @@ class HomeScreen extends StatelessWidget {
       ),
     ];
 
+    final heroRow = SizedBox(
+      key: const ValueKey('home-hero-row'),
+      height: 152,
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Expanded(
+            child: _HeroToolCard(
+              key: const ValueKey('home-tts-hero'),
+              icon: Icons.mic,
+              label: AppStrings.tr('tts_studio', locale),
+              subtitle: locale.languageCode == 'ur'
+                  ? 'متن سے آواز بنائیں'
+                  : 'Text to voice',
+              colors: const [Color(0xFF171733), Color(0xFF8F0010)],
+              onTap: () => onOpenTab(1),
+            ),
+          ),
+          const SizedBox(width: 12),
+          Expanded(
+            child: _HeroToolCard(
+              key: const ValueKey('home-video-caption-hero'),
+              icon: Icons.movie,
+              label: AppStrings.tr('video_caption_maker', locale),
+              subtitle: locale.languageCode == 'ur'
+                  ? 'ویڈیو کے لیے کیپشنز'
+                  : 'Captions for video',
+              colors: const [Color(0xFF101E4D), Color(0xFF5B1B78)],
+              onTap: () => Navigator.of(context).push(
+                MaterialPageRoute(
+                  builder: (_) => VideoCaptionMakerScreen(coins: coins),
+                ),
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+
     return Scaffold(
       appBar: AppBar(
         title: Text(AppStrings.tr('app_name', locale)),
@@ -148,9 +187,53 @@ class HomeScreen extends StatelessWidget {
         ],
       ),
       body: SingleChildScrollView(
+        key: const ValueKey('home-scroll-view'),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
+            // Exact Home order: owner banner first, then the two hero
+            // buttons in one row, then every remaining option below.
+            // All are ordinary children of this one scroll view.
+            Padding(
+              key: const ValueKey('home-owner-banner'),
+              padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
+              child: AdvertisingBannerCarousel(lang: locale.languageCode),
+            ),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
+              child: heroRow,
+            ),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
+              child:
+                  // Plain two-column rows, NOT a nested GridView
+                  // viewport. A nested viewport inside the page scroll
+                  // view painted these eight cards as a fixed overlay
+                  // while the banner/content scrolled behind them.
+                  Column(
+                    key: const ValueKey('home-remaining-tools'),
+                    children: [
+                      for (var row = 0; row < tools.length; row += 2) ...[
+                        if (row > 0) const SizedBox(height: 12),
+                        SizedBox(
+                          height: 104,
+                          child: Row(
+                            crossAxisAlignment: CrossAxisAlignment.stretch,
+                            children: [
+                              Expanded(child: _ToolCard(tool: tools[row])),
+                              const SizedBox(width: 12),
+                              Expanded(
+                                child: row + 1 < tools.length
+                                    ? _ToolCard(tool: tools[row + 1])
+                                    : const SizedBox.shrink(),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ],
+                    ],
+                  ),
+            ),
             // Announcement bar (remote config; only when enabled + text).
             ValueListenableBuilder<RemoteConfig>(
               valueListenable: RemoteConfigService.instance.notifier,
@@ -177,12 +260,6 @@ class HomeScreen extends StatelessWidget {
             // news scrolling on the blue ribbon) — no separate ribbon
             // below it.
             NewsTicker(onTapArticle: (a) => _openArticle(context, a)),
-            // Mandatory owner banners: swipe carousel, remotely
-            // changeable from audio-box.json with bundled fallbacks.
-            Padding(
-              padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
-              child: AdvertisingBannerCarousel(lang: locale.languageCode),
-            ),
             // Paid self-promotion slot — TOP. A live paid banner shows
             // here; when free, the 200-coin booking prompt remains.
             Padding(
@@ -317,86 +394,6 @@ class HomeScreen extends StatelessWidget {
                   ),
                   const SizedBox(height: 16),
                   Text(
-                    AppStrings.tr('tools', locale),
-                    style: Theme.of(context).textTheme.titleLarge,
-                  ),
-                  const SizedBox(height: 12),
-                  Row(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      Expanded(
-                        child: _HeroToolCard(
-                          icon: Icons.mic,
-                          label: AppStrings.tr('tts_studio', locale),
-                          subtitle: locale.languageCode == 'ur'
-                              ? 'متن سے آواز بنائیں'
-                              : 'Text to voice',
-                          colors: const [Color(0xFF171733), Color(0xFF8F0010)],
-                          onTap: () => onOpenTab(1),
-                        ),
-                      ),
-                      const SizedBox(width: 12),
-                      Expanded(
-                        child: _HeroToolCard(
-                          icon: Icons.movie,
-                          label: AppStrings.tr('video_caption_maker', locale),
-                          subtitle: locale.languageCode == 'ur'
-                              ? 'ویڈیو کے لیے کیپشنز'
-                              : 'Captions for video',
-                          colors: const [Color(0xFF101E4D), Color(0xFF5B1B78)],
-                          onTap: () => Navigator.of(context).push(
-                            MaterialPageRoute(
-                              builder: (_) =>
-                                  VideoCaptionMakerScreen(coins: coins),
-                            ),
-                          ),
-                        ),
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 12),
-                  GridView.builder(
-                    shrinkWrap: true,
-                    physics: const NeverScrollableScrollPhysics(),
-                    gridDelegate:
-                        const SliverGridDelegateWithFixedCrossAxisCount(
-                          crossAxisCount: 2,
-                          mainAxisSpacing: 12,
-                          crossAxisSpacing: 12,
-                          childAspectRatio: 1.6,
-                        ),
-                    itemCount: tools.length,
-                    itemBuilder: (context, i) {
-                      final tool = tools[i];
-                      return Card(
-                        child: InkWell(
-                          onTap: tool.onTap,
-                          borderRadius: BorderRadius.circular(14),
-                          child: Column(
-                            mainAxisAlignment: MainAxisAlignment.center,
-                            children: [
-                              Icon(
-                                tool.icon,
-                                size: 34,
-                                color: Theme.of(context).colorScheme.primary,
-                              ),
-                              const SizedBox(height: 8),
-                              Text(
-                                tool.label,
-                                textAlign: TextAlign.center,
-                                style: const TextStyle(
-                                  fontWeight: FontWeight.w600,
-                                ),
-                              ),
-                            ],
-                          ),
-                        ),
-                      );
-                    },
-                  ),
-                  const SizedBox(height: 16),
-                  const SizedBox(height: 8),
-                  Text(
                     locale.languageCode == 'ur'
                         ? 'کیپشنز: ہر فائل/ویڈیو کے لیے 100 کوائنز، دونوں انجنوں پر۔ پرو اسٹائل/فونٹ/پری سیٹ فی پروجیکٹ ایک بار اضافی 50 کوائنز۔ برن اِن 10 کوائنز فی منٹ اور ترجمہ 25 کوائنز فی منٹ الگ ہیں۔'
                         : 'Captions: 100 coins per file/video on either engine. Pro style/font/preset +50 once per project. Burn-in 10/min and translation 25/min are separate.',
@@ -499,6 +496,7 @@ class _HeroToolCard extends StatelessWidget {
   final VoidCallback onTap;
 
   const _HeroToolCard({
+    super.key,
     required this.icon,
     required this.label,
     required this.subtitle,
@@ -517,7 +515,7 @@ class _HeroToolCard extends StatelessWidget {
           onTap: onTap,
           borderRadius: BorderRadius.circular(18),
           child: Ink(
-            height: 138,
+            height: 152,
             decoration: BoxDecoration(
               gradient: LinearGradient(
                 begin: Alignment.topLeft,
@@ -597,6 +595,46 @@ class _HeroToolCard extends StatelessWidget {
                 ),
               ],
             ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _ToolCard extends StatelessWidget {
+  final _Tool tool;
+
+  const _ToolCard({required this.tool});
+
+  @override
+  Widget build(BuildContext context) {
+    return Card(
+      margin: EdgeInsets.zero,
+      child: InkWell(
+        onTap: tool.onTap,
+        borderRadius: BorderRadius.circular(14),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 10),
+          child: Column(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              Icon(
+                tool.icon,
+                size: 34,
+                color: Theme.of(context).colorScheme.primary,
+              ),
+              const SizedBox(height: 8),
+              Flexible(
+                child: Text(
+                  tool.label,
+                  textAlign: TextAlign.center,
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(fontWeight: FontWeight.w600),
+                ),
+              ),
+            ],
           ),
         ),
       ),
