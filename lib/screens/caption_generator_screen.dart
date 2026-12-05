@@ -1177,11 +1177,12 @@ class _CaptionGeneratorScreenState extends State<CaptionGeneratorScreen> {
     _ => id,
   };
 
-  Widget _darkPanel(Widget child) {
+  Widget _whitePanel(Widget child) {
     return Container(
       padding: const EdgeInsets.all(12),
       decoration: BoxDecoration(
-        color: const Color(0xFF1A1A1A),
+        color: Colors.white,
+        border: Border.all(color: const Color(0xFFE5E7EB)),
         borderRadius: BorderRadius.circular(12),
       ),
       child: child,
@@ -1189,7 +1190,7 @@ class _CaptionGeneratorScreenState extends State<CaptionGeneratorScreen> {
   }
 
   Widget _mediaPanel(Locale locale) {
-    return _darkPanel(
+    return _whitePanel(
       Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
@@ -1210,14 +1211,6 @@ class _CaptionGeneratorScreenState extends State<CaptionGeneratorScreen> {
                   label: const Text('Import'),
                 ),
               ),
-              const SizedBox(width: 8),
-              Expanded(
-                child: OutlinedButton.icon(
-                  onPressed: _openHistory,
-                  icon: const Icon(Icons.history, size: 18),
-                  label: const Text('History'),
-                ),
-              ),
             ],
           ),
           const SizedBox(height: 8),
@@ -1227,7 +1220,10 @@ class _CaptionGeneratorScreenState extends State<CaptionGeneratorScreen> {
                 : '$_fileName\n${'Duration: ${_durationLabel()} • Generate: $_cost coins'}',
             maxLines: 2,
             overflow: TextOverflow.ellipsis,
-            style: const TextStyle(color: Colors.white70, fontSize: 12),
+            style: const TextStyle(
+              color: Color(0xFF4B5563),
+              fontSize: 12,
+            ),
           ),
           const SizedBox(height: 8),
           SegmentedButton<String>(
@@ -1245,7 +1241,7 @@ class _CaptionGeneratorScreenState extends State<CaptionGeneratorScreen> {
               padding: EdgeInsets.only(top: 6),
               child: Text(
                 'Offline Whisper model downloads once (~74 MB).',
-                style: TextStyle(color: Colors.white54, fontSize: 12),
+                style: TextStyle(color: Color(0xFF6B7280), fontSize: 12),
               ),
             ),
           if (_modelDownloadProgress != null) ...[
@@ -1300,7 +1296,7 @@ class _CaptionGeneratorScreenState extends State<CaptionGeneratorScreen> {
             Text(
               '${_segments.length} lines',
               style: const TextStyle(
-                color: Colors.white,
+                color: Color(0xFF111111),
                 fontWeight: FontWeight.bold,
               ),
             ),
@@ -1329,7 +1325,7 @@ class _CaptionGeneratorScreenState extends State<CaptionGeneratorScreen> {
             itemBuilder: (context, i) {
               final selected = i == _selectedIndex;
               return Card(
-                color: selected ? Colors.red.shade900 : Colors.white10,
+                color: selected ? const Color(0xFFFFEBEE) : Colors.white,
                 child: ListTile(
                   dense: true,
                   onTap: () => _selectSegment(i),
@@ -1343,7 +1339,7 @@ class _CaptionGeneratorScreenState extends State<CaptionGeneratorScreen> {
                     _segments[i].text,
                     maxLines: 2,
                     overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(color: Colors.white),
+                    style: const TextStyle(color: Color(0xFF111111)),
                   ),
                   subtitle: _segments[i].translation.trim().isEmpty
                       ? null
@@ -1351,25 +1347,14 @@ class _CaptionGeneratorScreenState extends State<CaptionGeneratorScreen> {
                           _segments[i].translation,
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
-                          style: const TextStyle(color: Colors.white70),
+                          style: const TextStyle(
+                            color: Color(0xFF4B5563),
+                          ),
                         ),
-                  trailing: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      IconButton(
-                        icon: const Icon(Icons.edit, color: Colors.white70),
-                        tooltip: 'Edit text',
-                        onPressed: () {
-                          _selectSegment(i);
-                          setState(() => _activeTool = 'edit');
-                        },
-                      ),
-                      IconButton(
-                        icon: const Icon(Icons.delete, color: Colors.red),
-                        tooltip: 'Delete',
-                        onPressed: () => _deleteSegment(i),
-                      ),
-                    ],
+                  trailing: IconButton(
+                    icon: const Icon(Icons.delete, color: Colors.red),
+                    tooltip: 'Delete',
+                    onPressed: () => _deleteSegment(i),
                   ),
                 ),
               );
@@ -1390,7 +1375,7 @@ class _CaptionGeneratorScreenState extends State<CaptionGeneratorScreen> {
       );
     }
 
-    return _darkPanel(
+    return _whitePanel(
       SingleChildScrollView(
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -1417,7 +1402,10 @@ class _CaptionGeneratorScreenState extends State<CaptionGeneratorScreen> {
             const SizedBox(height: 10),
             Row(
               children: [
-                const Text('Quality', style: TextStyle(color: Colors.white)),
+                const Text(
+                  'Quality',
+                  style: TextStyle(color: Color(0xFF111111)),
+                ),
                 const SizedBox(width: 8),
                 ChoiceChip(
                   label: const Text('720p'),
@@ -1431,15 +1419,6 @@ class _CaptionGeneratorScreenState extends State<CaptionGeneratorScreen> {
                   selected: _quality == VideoExportQuality.p1080,
                   onSelected: (_) =>
                       setState(() => _quality = VideoExportQuality.p1080),
-                ),
-                const Spacer(),
-                FilterChip(
-                  label: const Text('Dual UR+EN'),
-                  selected: _dualLanguage,
-                  onSelected: (v) {
-                    setState(() => _dualLanguage = v);
-                    _scheduleDraftSave();
-                  },
                 ),
               ],
             ),
@@ -1476,7 +1455,7 @@ class _CaptionGeneratorScreenState extends State<CaptionGeneratorScreen> {
                   Expanded(
                     child: Text(
                       '${(_exportProgress * 100).round()}%',
-                      style: const TextStyle(color: Colors.white70),
+                      style: const TextStyle(color: Color(0xFF4B5563)),
                     ),
                   ),
                   TextButton.icon(
@@ -1511,87 +1490,87 @@ class _CaptionGeneratorScreenState extends State<CaptionGeneratorScreen> {
                 onNudge: _nudgeSelected,
                 onDelete: () => _deleteSegment(_selectedIndex),
               )
-            : _darkPanel(
+            : _whitePanel(
                 const Text(
                   'Generate or add a caption line first, then tap it to edit.',
-                  style: TextStyle(color: Colors.white70),
+                  style: TextStyle(color: Color(0xFF4B5563)),
                 ),
               ),
-      'style' => _darkPanel(
+      'style' => _whitePanel(
         CaptionStylePicker(
           selected: _style,
           lang: _lang,
-          dark: true,
+          dark: false,
           proUnlocked: _proUnlocked,
           onStyleSelected: (s) => unawaited(_selectStyle(s)),
         ),
       ),
-      'font' => _darkPanel(
+      'font' => _whitePanel(
         CaptionFontPicker(
           font: _font,
           lang: _lang,
-          dark: true,
+          dark: false,
           proUnlocked: _proUnlocked,
           onFontChanged: (f) => unawaited(_selectFont(f)),
         ),
       ),
-      'colour' => _darkPanel(
+      'colour' => _whitePanel(
         CaptionColourPicker(
           highlightColor: _highlight,
           lang: _lang,
-          dark: true,
+          dark: false,
           onHighlightChanged: (c) {
             setState(() => _highlight = c);
             _scheduleDraftSave();
           },
         ),
       ),
-      'animation' => _darkPanel(
+      'animation' => _whitePanel(
         CaptionAnimationPicker(
           animation: _animation,
           lang: _lang,
-          dark: true,
+          dark: false,
           onAnimationChanged: (a) {
             setState(() => _animation = a);
             _scheduleDraftSave();
           },
         ),
       ),
-      'preset' => _darkPanel(
+      'preset' => _whitePanel(
         CaptionPresetPicker(
           selectedPresetId: _presetId,
           lang: _lang,
-          dark: true,
+          dark: false,
           proUnlocked: _proUnlocked,
           onPresetSelected: (p) => unawaited(_applyPreset(p)),
         ),
       ),
-      'position' => _darkPanel(
+      'position' => _whitePanel(
         CaptionPositionPicker(
           position: _position,
           lang: _lang,
-          dark: true,
+          dark: false,
           onPositionChanged: (p) {
             setState(() => _position = p);
             _scheduleDraftSave();
           },
         ),
       ),
-      'size' => _darkPanel(
+      'size' => _whitePanel(
         CaptionSizePicker(
           size: _size,
           lang: _lang,
-          dark: true,
+          dark: false,
           onSizeChanged: (s) {
             setState(() => _size = s);
             _scheduleDraftSave();
           },
         ),
       ),
-      'fx' => _darkPanel(
+      'fx' => _whitePanel(
         CaptionFxControls(
           lang: _lang,
-          dark: true,
+          dark: false,
           outline: _fxOutline,
           onOutlineChanged: (v) {
             setState(() => _fxOutline = v);
@@ -1627,13 +1606,13 @@ class _CaptionGeneratorScreenState extends State<CaptionGeneratorScreen> {
     return SizedBox(
       height: height,
       child: Container(
-        color: const Color(0xFF111111),
+        color: Colors.white,
         padding: const EdgeInsets.fromLTRB(10, 2, 10, 10),
         child: Column(
           children: [
             BottomToolPanelHeader(
               title: _toolTitle(tool),
-              dark: true,
+              dark: false,
               onClose: () => setState(() => _activeTool = null),
             ),
             Expanded(
@@ -1642,51 +1621,6 @@ class _CaptionGeneratorScreenState extends State<CaptionGeneratorScreen> {
                   : SingleChildScrollView(child: content),
             ),
           ],
-        ),
-      ),
-    );
-  }
-
-  Widget _selectedCaptionBar() {
-    if (_segments.isEmpty ||
-        _selectedIndex < 0 ||
-        _selectedIndex >= _segments.length) {
-      return const SizedBox.shrink();
-    }
-    final seg = _segments[_selectedIndex];
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(12, 6, 12, 0),
-      child: Material(
-        color: const Color(0xFF1A1A1A),
-        borderRadius: BorderRadius.circular(12),
-        child: InkWell(
-          borderRadius: BorderRadius.circular(12),
-          onTap: () => setState(() => _activeTool = 'edit'),
-          child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
-            child: Row(
-              children: [
-                Chip(
-                  label: Text(
-                    seg.timeLabel,
-                    style: const TextStyle(fontSize: 11),
-                  ),
-                ),
-                const SizedBox(width: 8),
-                Expanded(
-                  child: Text(
-                    seg.text,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(color: Colors.white),
-                  ),
-                ),
-                const Icon(Icons.edit, color: Colors.white70, size: 18),
-                const SizedBox(width: 4),
-                const Text('Edit', style: TextStyle(color: Colors.white70)),
-              ],
-            ),
-          ),
         ),
       ),
     );
@@ -1875,7 +1809,7 @@ class _CaptionGeneratorScreenState extends State<CaptionGeneratorScreen> {
       padding: const EdgeInsets.fromLTRB(12, 8, 12, 0),
       child: Container(
         decoration: BoxDecoration(
-          color: Colors.black,
+          color: Colors.white,
           borderRadius: BorderRadius.circular(14),
         ),
         child: Stack(
@@ -1885,11 +1819,15 @@ class _CaptionGeneratorScreenState extends State<CaptionGeneratorScreen> {
                 child: Column(
                   mainAxisSize: MainAxisSize.min,
                   children: [
-                    Icon(Icons.closed_caption, color: Colors.white54, size: 54),
+                    Icon(
+                      Icons.closed_caption,
+                      color: Color(0xFF6B7280),
+                      size: 54,
+                    ),
                     SizedBox(height: 8),
                     Text(
                       'Pick audio/video, then Generate captions',
-                      style: TextStyle(color: Colors.white70),
+                      style: TextStyle(color: Color(0xFF4B5563)),
                     ),
                   ],
                 ),
@@ -1933,7 +1871,7 @@ class _CaptionGeneratorScreenState extends State<CaptionGeneratorScreen> {
                             seg!.translation,
                             textAlign: TextAlign.center,
                             style: TextStyle(
-                              color: Colors.white,
+                              color: const Color(0xFF111111),
                               fontSize:
                                   _style.fontSizePx *
                                   CaptionStyles.sizeScale(_size) *
@@ -2030,7 +1968,6 @@ class _CaptionGeneratorScreenState extends State<CaptionGeneratorScreen> {
                 style: const TextStyle(color: Colors.red, fontSize: 12),
               ),
             ),
-          _selectedCaptionBar(),
           if (_activeTool != null) _toolPanelWidget(locale),
         ],
       ),

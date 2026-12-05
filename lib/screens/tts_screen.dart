@@ -112,8 +112,7 @@ const _speedChips = [0.75, 1.0, 1.25, 1.5, 2.0];
 const _urduPreviewSample =
     'Assalam-o-Alaikum, main Nigraan TV se bol raha hoon. '
     'Ye meri awaz ka sample hai.';
-const _englishPreviewSample =
-    'Hello, this is a voice sample from Nigraan TV.';
+const _englishPreviewSample = 'Hello, this is a voice sample from Nigraan TV.';
 
 const _newsSample =
     'Islamabad: Wazir-e-Azam ne aaj qom se khitab mein kaha ke mulk '
@@ -131,8 +130,7 @@ const _adSample =
     'khabrain, dilchasp program aur apki awaz — sab kuch aik jagah. '
     'Abhi Nigraan TV ko follow karein aur har khabar se bakhabar rahein!';
 
-class _TtsScreenState extends State<TtsScreen>
-    with WidgetsBindingObserver {
+class _TtsScreenState extends State<TtsScreen> with WidgetsBindingObserver {
   final TextEditingController _textController = TextEditingController();
   final TtsService _tts = TtsService();
   final TtsHistoryService _history = TtsHistoryService();
@@ -213,9 +211,11 @@ class _TtsScreenState extends State<TtsScreen>
     _historyPlayer.onPlayerComplete.listen((_) {
       if (mounted) setState(() => _historyPlayingId = null);
     });
-    unawaited(_history.load().then((_) {
-      if (mounted) setState(() {});
-    }));
+    unawaited(
+      _history.load().then((_) {
+        if (mounted) setState(() {});
+      }),
+    );
     unawaited(_checkSharedText());
   }
 
@@ -639,14 +639,14 @@ class _TtsScreenState extends State<TtsScreen>
           );
           await widget.coins.recordGeneration();
         }
-        note =
-            'Long audio saved as ${generated.length} parts (join failed).';
+        note = 'Long audio saved as ${generated.length} parts (join failed).';
       }
 
       if (mounted) {
         setState(() {
           _results = generated;
-          _note = note ??
+          _note =
+              note ??
               (fellBack
                   ? 'Gemini was busy — generated with the free Edge voice instead.'
                   : null);
@@ -765,9 +765,7 @@ class _TtsScreenState extends State<TtsScreen>
         decoration: BoxDecoration(
           color: selected ? _red : Colors.white,
           borderRadius: BorderRadius.circular(20),
-          border: Border.all(
-            color: selected ? _red : Colors.grey.shade300,
-          ),
+          border: Border.all(color: selected ? _red : Colors.grey.shade300),
         ),
         child: Text(
           label,
@@ -788,10 +786,7 @@ class _TtsScreenState extends State<TtsScreen>
         borderRadius: BorderRadius.circular(12),
         side: BorderSide(color: Colors.grey.shade200),
       ),
-      child: Padding(
-        padding: const EdgeInsets.all(12),
-        child: child,
-      ),
+      child: Padding(padding: const EdgeInsets.all(12), child: child),
     );
   }
 
@@ -837,8 +832,8 @@ class _TtsScreenState extends State<TtsScreen>
                   isPreviewLoading
                       ? Icons.hourglass_top
                       : isPreviewing
-                          ? Icons.pause
-                          : Icons.play_arrow,
+                      ? Icons.pause
+                      : Icons.play_arrow,
                   color: _red,
                 ),
               ),
@@ -862,8 +857,7 @@ class _TtsScreenState extends State<TtsScreen>
                 ],
               ),
             ),
-            if (selected)
-              Icon(Icons.check, color: _red, size: 22),
+            if (selected) Icon(Icons.check, color: _red, size: 22),
           ],
         ),
       ),
@@ -891,10 +885,8 @@ class _TtsScreenState extends State<TtsScreen>
   /// A voice lands in the Gemini group only when its engine is
   /// [TtsEngine.gemini]; anything else goes to the English group.
   Widget _groupedVoiceGrids(List<TtsVoice> voices) {
-    final gemini =
-        voices.where((v) => v.engine == TtsEngine.gemini).toList();
-    final other =
-        voices.where((v) => v.engine != TtsEngine.gemini).toList();
+    final gemini = voices.where((v) => v.engine == TtsEngine.gemini).toList();
+    final other = voices.where((v) => v.engine != TtsEngine.gemini).toList();
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -913,47 +905,55 @@ class _TtsScreenState extends State<TtsScreen>
     );
   }
 
-
   // ---- Bottom tool row (v1.0.14) ----
   //
   // Fixed 76 px row (Text / Voice / Tone / Speed / Music / History)
   // + panel slot above it. Tap opens the panel, tap again closes
-  // it. Panels reuse the same controls as the scrolled sections
-  // (same setters, same state) so the row is a second way in, not
-  // a second copy of the logic.
+  // it. This swipe line is the ONLY place for these options; the
+  // main page keeps just balance, the text box, Generate and the
+  // generated result, so no control is duplicated in the scroll.
 
   static const List<String> _panelKeys = [
     'text',
+    'language',
     'voice',
     'tone',
     'speed',
+    'pause',
+    'format',
     'music',
     'history',
   ];
 
   Widget _bottomToolRow() {
-    void toggle(String key) => setState(
-          () => _openPanel = _openPanel == key ? null : key,
-        );
+    void toggle(String key) =>
+        setState(() => _openPanel = _openPanel == key ? null : key);
     const icons = <String, IconData>{
       'text': Icons.text_fields,
+      'language': Icons.language,
       'voice': Icons.mic,
       'tone': Icons.tune,
       'speed': Icons.speed,
+      'pause': Icons.pause_circle_outline,
+      'format': Icons.audio_file,
       'music': Icons.music_note,
       'history': Icons.history,
     };
     const labels = <String, String>{
       'text': 'Text',
+      'language': 'Language',
       'voice': 'Voice',
       'tone': 'Tone',
       'speed': 'Speed',
+      'pause': 'Pause',
+      'format': 'Format',
       'music': 'Music',
       'history': 'History',
     };
     return BottomToolRow(
-      selectedIndex:
-          _openPanel == null ? null : _panelKeys.indexOf(_openPanel!),
+      selectedIndex: _openPanel == null
+          ? null
+          : _panelKeys.indexOf(_openPanel!),
       items: [
         for (final key in _panelKeys)
           BottomToolItem(
@@ -970,16 +970,19 @@ class _TtsScreenState extends State<TtsScreen>
     if (key == null) return const SizedBox.shrink();
     final title = switch (key) {
       'text' => 'Text',
+      'language' => 'Language',
       'voice' => 'Voice',
       'tone' => 'Tone',
       'speed' => 'Speed',
+      'pause' => 'Pause between sentences',
+      'format' => 'Download format',
       'music' => 'Background music',
       'history' => 'History',
       _ => '',
     };
     return Container(
       decoration: BoxDecoration(
-        color: Theme.of(context).cardColor,
+        color: Colors.white,
         border: Border(top: BorderSide(color: Colors.grey.shade300)),
       ),
       child: Column(
@@ -1049,6 +1052,32 @@ class _TtsScreenState extends State<TtsScreen>
             ),
           ],
         );
+      case 'language':
+        final text = _textController.text;
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            SegmentedButton<String>(
+              segments: const [
+                ButtonSegment(value: 'auto', label: Text('Auto')),
+                ButtonSegment(value: 'ur', label: Text('اردو')),
+                ButtonSegment(value: 'en', label: Text('EN')),
+              ],
+              selected: {_langMode},
+              onSelectionChanged: (s) => setState(() => _langMode = s.first),
+            ),
+            const SizedBox(height: 8),
+            Text(
+              _langMode == 'auto'
+                  ? 'Auto — text dekh ke Urdu ya English khud pehchan le.'
+                        '${text.trim().isEmpty ? '' : ' Detected: ${_effectiveLang == 'ur' ? 'Urdu' : 'English'}.'}'
+                  : _langMode == 'ur'
+                  ? 'Urdu voice mein generate hoga.'
+                  : 'English voice mein generate hoga.',
+              style: const TextStyle(color: Color(0xFF4B5563), fontSize: 13),
+            ),
+          ],
+        );
       case 'voice':
         return _groupedVoiceGrids(TtsVoice.all);
       case 'tone':
@@ -1105,307 +1134,10 @@ class _TtsScreenState extends State<TtsScreen>
             ),
           ],
         );
-      case 'music':
+      case 'pause':
         return Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            SegmentedButton<bool>(
-              segments: const [
-                ButtonSegment(value: false, label: Text('Off')),
-                ButtonSegment(value: true, label: Text('Soft music')),
-              ],
-              selected: {_musicOn},
-              onSelectionChanged: (s) =>
-                  setState(() => _musicOn = s.first),
-            ),
-            if (_musicOn) ...[
-              const SizedBox(height: 4),
-              const Text(
-                'Soft music: 1 ad unlocks the mix for this audio. '
-                'No ad available = mix still runs.',
-                style: TextStyle(color: Colors.grey, fontSize: 13),
-              ),
-            ],
-          ],
-        );
-      case 'history':
-        if (historyEntries.isEmpty) {
-          return const Text(
-            'No history yet — generated audio appears here.',
-            style: TextStyle(color: Colors.grey),
-          );
-        }
-        return Column(
-          children: [
-            for (final entry in historyEntries.take(10))
-              ListTile(
-                leading: IconButton(
-                  icon: Icon(
-                    _historyPlayingId == entry.id
-                        ? Icons.pause_circle_filled
-                        : Icons.play_circle_filled,
-                    size: 32,
-                    color: _red,
-                  ),
-                  onPressed: () => _toggleHistoryPlay(entry),
-                ),
-                title: Text(
-                  entry.title,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                ),
-                subtitle: Text(
-                  '${entry.coinsSpent} coins • ${_dateLabel(entry.createdAtMs)}',
-                  style: const TextStyle(fontSize: 12),
-                ),
-                trailing: IconButton(
-                  icon: const Icon(Icons.download, size: 20),
-                  onPressed: () => _downloadHistory(entry),
-                ),
-              ),
-          ],
-        );
-      default:
-        return const SizedBox.shrink();
-    }
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final text = _textController.text;
-    final charCount = text.length;
-    final displayMax = TtsService.displayMaxChars(_effectiveVoice);
-    final estCost = _estimatedCost;
-    final estMinutes = TtsService.estimatedMinutes(text);
-    final chunks = text.trim().isEmpty
-        ? 0
-        : TtsService.chunkText(text, _effectiveVoice).length;
-    final allVoices = TtsVoice.all;
-    final historyEntries = _history.entries;
-    final String toneLine;
-    if (_tone != null) {
-      final preset = _tonePresets.firstWhere((p) => p.name == _tone);
-      toneLine =
-          '${preset.name}: ${preset.speed.toStringAsFixed(2)}x • ${preset.pauseSeconds.toStringAsFixed(1)}s pause';
-    } else {
-      toneLine =
-          'Custom: ${_speed.toStringAsFixed(2)}x • ${_pauseSeconds.toStringAsFixed(1)}s pause';
-    }
-
-    return Scaffold(
-      appBar: AppBar(title: const Text('TTS Studio')),
-      body: Column(
-        children: [
-          Expanded(
-            child: SingleChildScrollView(
-        padding: const EdgeInsets.all(16),
-        child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            // Balance + daily free pill.
-            Row(
-              children: [
-                Expanded(
-                  child: ValueListenableBuilder<int>(
-                    valueListenable: widget.coins.balance,
-                    builder: (context, balance, _) {
-                      return Text(
-                        'Balance: $balance coins',
-                        style: const TextStyle(fontWeight: FontWeight.bold),
-                      );
-                    },
-                  ),
-                ),
-                Container(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 12,
-                    vertical: 6,
-                  ),
-                  decoration: BoxDecoration(
-                    color: const Color(0xFFE8F5E9),
-                    borderRadius: BorderRadius.circular(20),
-                    border: Border.all(
-                      color: const Color(0xFFA5D6A7),
-                    ),
-                  ),
-                  child: const Text(
-                    'Daily free: 50 coins',
-                    style: TextStyle(
-                      color: Color(0xFF1B7A3D),
-                      fontWeight: FontWeight.w600,
-                    ),
-                  ),
-                ),
-              ],
-            ),
-            const SizedBox(height: 12),
-
-            // Language: Auto / اردو / EN.
-            _sectionTitle('Language'),
-            const SizedBox(height: 6),
-            SegmentedButton<String>(
-              segments: const [
-                ButtonSegment(value: 'auto', label: Text('Auto')),
-                ButtonSegment(value: 'ur', label: Text('اردو')),
-                ButtonSegment(value: 'en', label: Text('EN')),
-              ],
-              selected: {_langMode},
-              onSelectionChanged: (s) =>
-                  setState(() => _langMode = s.first),
-            ),
-            const SizedBox(height: 4),
-            Text(
-              _langMode == 'auto'
-                  ? 'Auto — text dekh ke Urdu ya English khud pehchan le.'
-                      '${text.trim().isEmpty ? '' : ' Detected: ${_effectiveLang == 'ur' ? 'Urdu' : 'English'}.'}'
-                  : _langMode == 'ur'
-                      ? 'Urdu voice mein generate hoga.'
-                      : 'English voice mein generate hoga.',
-              style: const TextStyle(color: Colors.grey, fontSize: 13),
-            ),
-            const SizedBox(height: 12),
-
-            // Text box + char counter + live cost.
-            _whiteCard(
-              child: Column(
-                children: [
-                  TextField(
-                    controller: _textController,
-                    maxLines: 8,
-                    minLines: 5,
-                    decoration: const InputDecoration(
-                      hintText: 'Type or paste your text here...',
-                      border: InputBorder.none,
-                    ),
-                  ),
-                  Row(
-                    children: [
-                      Text(
-                        '$charCount / $displayMax chars',
-                        style: const TextStyle(color: Colors.grey),
-                      ),
-                      const Spacer(),
-                      Text(
-                        '≈ $estCost coins',
-                        style: TextStyle(
-                          color: _red,
-                          fontWeight: FontWeight.w700,
-                        ),
-                      ),
-                    ],
-                  ),
-                  if (chunks > 1)
-                    Align(
-                      alignment: Alignment.centerLeft,
-                      child: Text(
-                        'Long text: $chunks parts, auto-joined into one '
-                        'audio (≈ $estMinutes min).',
-                        style: const TextStyle(
-                          color: Colors.grey,
-                          fontSize: 12,
-                        ),
-                      ),
-                    ),
-                ],
-              ),
-            ),
-            const SizedBox(height: 10),
-
-            // Sample texts + import.
-            Wrap(
-              spacing: 8,
-              runSpacing: 8,
-              children: [
-                _choiceChip(
-                  label: 'News sample',
-                  selected: false,
-                  onTap: () => _fillSample(_newsSample),
-                ),
-                _choiceChip(
-                  label: 'Story sample',
-                  selected: false,
-                  onTap: () => _fillSample(_storySample),
-                ),
-                _choiceChip(
-                  label: 'Ad sample',
-                  selected: false,
-                  onTap: () => _fillSample(_adSample),
-                ),
-                _choiceChip(
-                  label: 'Import .txt',
-                  selected: false,
-                  onTap: _importTxt,
-                ),
-              ],
-            ),
-            const SizedBox(height: 16),
-
-            // Voice grid, grouped by engine: Gemini first
-            // ("Best for Urdu"), then the rest ("Best for English").
-            _sectionTitle('Voice  —  tap ▶ to preview'),
-            const SizedBox(height: 8),
-            _groupedVoiceGrids(allVoices),
-            const SizedBox(height: 16),
-
-            // Tone presets.
-            _sectionTitle('Tone'),
-            const SizedBox(height: 8),
-            Wrap(
-              spacing: 8,
-              children: _tonePresets.map((preset) {
-                return _choiceChip(
-                  label: preset.name,
-                  selected: _tone == preset.name,
-                  onTap: _isEdgeVoice ? () {} : () => _applyTone(preset),
-                );
-              }).toList(),
-            ),
-            const SizedBox(height: 4),
-            Text(
-              toneLine,
-              style: const TextStyle(color: Colors.grey, fontSize: 13),
-            ),
-            const SizedBox(height: 16),
-
-            // Speed slider + quick chips.
-            _sectionTitle('Speed'),
-            Row(
-              children: [
-                Expanded(
-                  child: Slider(
-                    value: _speed,
-                    min: 0.5,
-                    max: 2.0,
-                    divisions: 15,
-                    label: '${_speed.toStringAsFixed(2)}x',
-                    onChanged: _isEdgeVoice ? null : _setSpeed,
-                  ),
-                ),
-                Text(
-                  '${_speed.toStringAsFixed(2)}x',
-                  style: const TextStyle(fontWeight: FontWeight.w700),
-                ),
-                const SizedBox(width: 6),
-                const Text(
-                  '0.5x – 2.0x',
-                  style: TextStyle(color: Colors.grey, fontSize: 12),
-                ),
-              ],
-            ),
-            Wrap(
-              spacing: 8,
-              children: _speedChips.map((chip) {
-                return _choiceChip(
-                  label: '${chip}x',
-                  selected: (_speed - chip).abs() < 0.001,
-                  onTap: _isEdgeVoice ? () {} : () => _setSpeed(chip),
-                );
-              }).toList(),
-            ),
-            const SizedBox(height: 16),
-
-            // Pause slider.
-            _sectionTitle('Pause between sentences'),
             Row(
               children: [
                 Expanded(
@@ -1428,42 +1160,38 @@ class _TtsScreenState extends State<TtsScreen>
               _isEdgeVoice
                   ? 'Speed, pause and tone need a Gemini voice (Asad / Uzma return MP3).'
                   : 'Speed also changes the pitch. Pause adds silence '
-                      'between sentences. Same price — no extra coins.',
-              style: const TextStyle(color: Colors.grey),
+                        'between sentences. Same price — no extra coins.',
+              style: const TextStyle(color: Color(0xFF4B5563)),
             ),
-            const SizedBox(height: 16),
-
-            // Download format.
-            _sectionTitle('Download format'),
-            const SizedBox(height: 8),
-            Wrap(
-              spacing: 8,
-              children: [
-                _choiceChip(
-                  label: 'MP3',
-                  selected: _format == 'mp3',
-                  onTap: () => setState(() => _format = 'mp3'),
-                ),
-                _choiceChip(
-                  label: 'WAV',
-                  selected: _format == 'wav',
-                  onTap: () => setState(() => _format = 'wav'),
-                ),
-              ],
+          ],
+        );
+      case 'format':
+        return Wrap(
+          spacing: 8,
+          children: [
+            _choiceChip(
+              label: 'MP3',
+              selected: _format == 'mp3',
+              onTap: () => setState(() => _format = 'mp3'),
             ),
-            const SizedBox(height: 16),
-
-            // Background music.
-            _sectionTitle('Background music'),
-            const SizedBox(height: 8),
+            _choiceChip(
+              label: 'WAV',
+              selected: _format == 'wav',
+              onTap: () => setState(() => _format = 'wav'),
+            ),
+          ],
+        );
+      case 'music':
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
             SegmentedButton<bool>(
               segments: const [
                 ButtonSegment(value: false, label: Text('Off')),
                 ButtonSegment(value: true, label: Text('Soft music')),
               ],
               selected: {_musicOn},
-              onSelectionChanged: (s) =>
-                  setState(() => _musicOn = s.first),
+              onSelectionChanged: (s) => setState(() => _musicOn = s.first),
             ),
             if (_musicOn) ...[
               const SizedBox(height: 4),
@@ -1474,235 +1202,368 @@ class _TtsScreenState extends State<TtsScreen>
                 style: TextStyle(color: Colors.grey, fontSize: 13),
               ),
             ],
-            const SizedBox(height: 16),
-
-            // Generate.
-            SizedBox(
-              width: double.infinity,
-              child: ElevatedButton.icon(
-                onPressed: _busy ? null : _generate,
-                icon: _busy
-                    ? const SizedBox(
-                        width: 18,
-                        height: 18,
-                        child: CircularProgressIndicator(
-                          strokeWidth: 2,
-                          color: Colors.white,
-                        ),
-                      )
-                    : const Icon(Icons.graphic_eq),
-                label: Padding(
-                  padding: const EdgeInsets.symmetric(vertical: 6),
+          ],
+        );
+      case 'history':
+        if (historyEntries.isEmpty) {
+          return const Text(
+            'No history yet — generated audio appears here.',
+            style: TextStyle(color: Colors.grey),
+          );
+        }
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Row(
+              children: [
+                Expanded(
                   child: Text(
-                    _busy
-                        ? 'Generating...'
-                        : 'Generate Audio (${estCost > 0 ? '≈ $estCost' : '50'} coins)',
-                    style: const TextStyle(
-                      fontSize: 17,
-                      fontWeight: FontWeight.w700,
-                    ),
+                    '${historyEntries.length} entries',
+                    style: const TextStyle(fontWeight: FontWeight.w700),
                   ),
                 ),
-                style: ElevatedButton.styleFrom(
-                  backgroundColor: _red,
-                  foregroundColor: Colors.white,
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(12),
-                  ),
+                TextButton(
+                  onPressed: () async {
+                    await _history.clear();
+                    if (mounted) setState(() {});
+                  },
+                  child: const Text('Clear'),
                 ),
-              ),
+              ],
             ),
-            const SizedBox(height: 8),
-            ValueListenableBuilder<RemoteConfig>(
-              valueListenable: RemoteConfigService.instance.notifier,
-              builder: (context, cfg, _) {
-                return Text(
-                  '${widget.coins.coinsPerMinute} coins per ~1 min • '
-                  'Daily: ${widget.coins.generationsUsedToday}'
-                  '/${cfg.tts.dailyCap == 0 ? '∞' : cfg.tts.dailyCap} '
-                  'generations • Long text auto-splits',
-                  textAlign: TextAlign.center,
-                  style: const TextStyle(color: Colors.grey, fontSize: 13),
-                );
-              },
-            ),
-            if (_note != null) ...[
-              const SizedBox(height: 12),
-              Text(
-                _note!,
-                style: const TextStyle(color: Colors.red),
-                textAlign: TextAlign.center,
-              ),
-            ],
-
-            // Result card (green).
-            for (final item in _results) ...[
-              const SizedBox(height: 16),
-              Container(
-                padding: const EdgeInsets.all(12),
-                decoration: BoxDecoration(
-                  color: const Color(0xFFE8F5E9),
+            for (final entry
+                in _showAllHistory ? historyEntries : historyEntries.take(5))
+              Card(
+                color: Colors.white,
+                elevation: 0,
+                shape: RoundedRectangleBorder(
                   borderRadius: BorderRadius.circular(12),
-                  border: Border.all(
-                    color: const Color(0xFFA5D6A7),
-                  ),
+                  side: BorderSide(color: Colors.grey.shade200),
                 ),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    const Row(
-                      children: [
-                        Icon(
-                          Icons.check_circle,
-                          color: Color(0xFF1B7A3D),
-                        ),
-                        SizedBox(width: 6),
-                        Text(
-                          'Audio ready!',
-                          style: TextStyle(
-                            color: Color(0xFF1B7A3D),
-                            fontWeight: FontWeight.w700,
-                            fontSize: 16,
-                          ),
-                        ),
-                      ],
+                child: ListTile(
+                  leading: IconButton(
+                    icon: Icon(
+                      _historyPlayingId == entry.id
+                          ? Icons.pause_circle_filled
+                          : Icons.play_circle_filled,
+                      size: 36,
+                      color: _red,
                     ),
-                    const SizedBox(height: 4),
-                    Text(
-                      '${item.id}.${item.ext}',
-                      style: const TextStyle(fontWeight: FontWeight.w700),
-                    ),
-                    Text(
-                      _resultMeta[item.id] ??
-                          '${item.ext.toUpperCase()} • ${item.voiceId}',
-                      style: const TextStyle(color: Colors.grey),
-                    ),
-                    AudioPlayerBar(
-                      file: File(item.filePath),
-                      title: item.displayTitle,
-                    ),
-                    Wrap(
-                      spacing: 8,
-                      runSpacing: 8,
-                      children: [
-                        ElevatedButton.icon(
-                          onPressed: () => _downloadResult(item),
-                          icon: const Icon(Icons.download, size: 18),
-                          label: Text(
-                            _adPaidByItemId[item.id] == true
-                                ? 'Download'
-                                : 'Download • 1 ad',
-                          ),
-                          style: ElevatedButton.styleFrom(
-                            backgroundColor: const Color(0xFF1E9E4A),
-                            foregroundColor: Colors.white,
-                          ),
-                        ),
-                        OutlinedButton.icon(
-                          onPressed: () => _shareItem(item),
-                          icon: const Icon(Icons.share, size: 18),
-                          label: const Text('Share'),
-                        ),
-                      ],
-                    ),
-                  ],
-                ),
-              ),
-            ],
-
-            // History.
-            if (historyEntries.isNotEmpty) ...[
-              const SizedBox(height: 20),
-              Row(
-                children: [
-                  Expanded(child: _sectionTitle('History')),
-                  TextButton(
-                    onPressed: () async {
-                      await _history.clear();
-                      if (mounted) setState(() {});
-                    },
-                    child: const Text('Clear'),
+                    onPressed: () => _toggleHistoryPlay(entry),
                   ),
-                ],
-              ),
-              const SizedBox(height: 8),
-              for (final entry
-                  in _showAllHistory
-                      ? historyEntries
-                      : historyEntries.take(5))
-                Card(
-                  color: Colors.white,
-                  elevation: 0,
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(12),
-                    side: BorderSide(color: Colors.grey.shade200),
+                  title: Text(
+                    entry.title,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
                   ),
-                  child: ListTile(
-                    leading: IconButton(
-                      icon: Icon(
-                        _historyPlayingId == entry.id
-                            ? Icons.pause_circle_filled
-                            : Icons.play_circle_filled,
-                        size: 36,
-                        color: _red,
+                  subtitle: Text(
+                    '${entry.voiceLabel.isNotEmpty ? entry.voiceLabel : entry.voiceId}'
+                    ' • ${_dateLabel(entry.createdAtMs)}'
+                    ' • ${entry.coinsSpent} coins'
+                    '${entry.musicUsed ? ' • ♪ Music' : ''}',
+                    style: const TextStyle(fontSize: 12),
+                  ),
+                  trailing: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      IconButton(
+                        icon: const Icon(Icons.download, size: 20),
+                        tooltip: entry.adPaid
+                            ? 'Download (no ad — already paid)'
+                            : 'Download (1 ad)',
+                        onPressed: () => _downloadHistory(entry),
                       ),
-                      onPressed: () => _toggleHistoryPlay(entry),
-                    ),
-                    title: Text(
-                      entry.title,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                    ),
-                    subtitle: Text(
-                      '${entry.voiceLabel.isNotEmpty ? entry.voiceLabel : entry.voiceId}'
-                      ' • ${_dateLabel(entry.createdAtMs)}'
-                      ' • ${entry.coinsSpent} coins'
-                      '${entry.musicUsed ? ' • ♪ Music' : ''}',
-                      style: const TextStyle(fontSize: 12),
-                    ),
-                    trailing: Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        IconButton(
-                          icon: const Icon(Icons.download, size: 20),
-                          tooltip: entry.adPaid
-                              ? 'Download (no ad — already paid)'
-                              : 'Download (1 ad)',
-                          onPressed: () => _downloadHistory(entry),
-                        ),
-                        IconButton(
-                          icon: const Icon(Icons.share, size: 20),
-                          tooltip: 'Share',
-                          onPressed: () =>
-                              _shareItem(entry.asAudioItem),
-                        ),
-                        IconButton(
-                          icon: const Icon(Icons.delete, size: 20),
-                          tooltip: 'Remove from history',
-                          onPressed: () async {
-                            await _history.remove(entry);
-                            if (mounted) setState(() {});
+                      IconButton(
+                        icon: const Icon(Icons.share, size: 20),
+                        tooltip: 'Share',
+                        onPressed: () => _shareItem(entry.asAudioItem),
+                      ),
+                      IconButton(
+                        icon: const Icon(Icons.delete, size: 20),
+                        tooltip: 'Remove from history',
+                        onPressed: () async {
+                          await _history.remove(entry);
+                          if (mounted) setState(() {});
+                        },
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            if (historyEntries.length > 5)
+              TextButton(
+                onPressed: () =>
+                    setState(() => _showAllHistory = !_showAllHistory),
+                child: Text(
+                  _showAllHistory
+                      ? 'Show less'
+                      : 'Show all ${historyEntries.length} entries',
+                ),
+              ),
+          ],
+        );
+      default:
+        return const SizedBox.shrink();
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final text = _textController.text;
+    final charCount = text.length;
+    final displayMax = TtsService.displayMaxChars(_effectiveVoice);
+    final estCost = _estimatedCost;
+    final estMinutes = TtsService.estimatedMinutes(text);
+    final chunks = text.trim().isEmpty
+        ? 0
+        : TtsService.chunkText(text, _effectiveVoice).length;
+    final historyEntries = _history.entries;
+    final String toneLine;
+    if (_tone != null) {
+      final preset = _tonePresets.firstWhere((p) => p.name == _tone);
+      toneLine =
+          '${preset.name}: ${preset.speed.toStringAsFixed(2)}x • ${preset.pauseSeconds.toStringAsFixed(1)}s pause';
+    } else {
+      toneLine =
+          'Custom: ${_speed.toStringAsFixed(2)}x • ${_pauseSeconds.toStringAsFixed(1)}s pause';
+    }
+
+    return Scaffold(
+      appBar: AppBar(title: const Text('TTS Studio')),
+      body: Column(
+        children: [
+          Expanded(
+            child: SingleChildScrollView(
+              padding: const EdgeInsets.all(16),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  // Balance + daily free pill.
+                  Row(
+                    children: [
+                      Expanded(
+                        child: ValueListenableBuilder<int>(
+                          valueListenable: widget.coins.balance,
+                          builder: (context, balance, _) {
+                            return Text(
+                              'Balance: $balance coins',
+                              style: const TextStyle(
+                                fontWeight: FontWeight.bold,
+                              ),
+                            );
                           },
                         ),
+                      ),
+                      Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 12,
+                          vertical: 6,
+                        ),
+                        decoration: BoxDecoration(
+                          color: const Color(0xFFE8F5E9),
+                          borderRadius: BorderRadius.circular(20),
+                          border: Border.all(color: const Color(0xFFA5D6A7)),
+                        ),
+                        child: const Text(
+                          'Daily free: 50 coins',
+                          style: TextStyle(
+                            color: Color(0xFF1B7A3D),
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 12),
+
+                  // Text box + char counter + live cost.
+                  _whiteCard(
+                    child: Column(
+                      children: [
+                        TextField(
+                          controller: _textController,
+                          maxLines: 8,
+                          minLines: 5,
+                          decoration: const InputDecoration(
+                            hintText: 'Type or paste your text here...',
+                            border: InputBorder.none,
+                          ),
+                        ),
+                        Row(
+                          children: [
+                            Expanded(
+                              child: Text(
+                                '$charCount / $displayMax chars',
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: const TextStyle(color: Colors.grey),
+                              ),
+                            ),
+                            Text(
+                              '≈ $estCost coins',
+                              style: TextStyle(
+                                color: _red,
+                                fontWeight: FontWeight.w700,
+                              ),
+                            ),
+                          ],
+                        ),
+                        if (chunks > 1)
+                          Align(
+                            alignment: Alignment.centerLeft,
+                            child: Text(
+                              'Long text: $chunks parts, auto-joined into one '
+                              'audio (≈ $estMinutes min).',
+                              style: const TextStyle(
+                                color: Colors.grey,
+                                fontSize: 12,
+                              ),
+                            ),
+                          ),
                       ],
                     ),
                   ),
-                ),
-              if (historyEntries.length > 5)
-                TextButton(
-                  onPressed: () =>
-                      setState(() => _showAllHistory = !_showAllHistory),
-                  child: Text(
-                    _showAllHistory
-                        ? 'Show less'
-                        : 'Show all ${historyEntries.length} entries',
+                  const SizedBox(height: 10),
+
+                  // Generate.
+                  SizedBox(
+                    width: double.infinity,
+                    child: ElevatedButton.icon(
+                      onPressed: _busy ? null : _generate,
+                      icon: _busy
+                          ? const SizedBox(
+                              width: 18,
+                              height: 18,
+                              child: CircularProgressIndicator(
+                                strokeWidth: 2,
+                                color: Colors.white,
+                              ),
+                            )
+                          : const Icon(Icons.graphic_eq),
+                      label: Padding(
+                        padding: const EdgeInsets.symmetric(vertical: 6),
+                        child: Text(
+                          _busy
+                              ? 'Generating...'
+                              : 'Generate Audio (${estCost > 0 ? '≈ $estCost' : '50'} coins)',
+                          style: const TextStyle(
+                            fontSize: 17,
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                      ),
+                      style: ElevatedButton.styleFrom(
+                        backgroundColor: _red,
+                        foregroundColor: Colors.white,
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(12),
+                        ),
+                      ),
+                    ),
                   ),
-                ),
-            ],
-            const SizedBox(height: 8),
-          ],
+                  const SizedBox(height: 8),
+                  ValueListenableBuilder<RemoteConfig>(
+                    valueListenable: RemoteConfigService.instance.notifier,
+                    builder: (context, cfg, _) {
+                      return Text(
+                        '${widget.coins.coinsPerMinute} coins per ~1 min • '
+                        'Daily: ${widget.coins.generationsUsedToday}'
+                        '/${cfg.tts.dailyCap == 0 ? '∞' : cfg.tts.dailyCap} '
+                        'generations • Long text auto-splits',
+                        textAlign: TextAlign.center,
+                        style: const TextStyle(
+                          color: Colors.grey,
+                          fontSize: 13,
+                        ),
+                      );
+                    },
+                  ),
+                  if (_note != null) ...[
+                    const SizedBox(height: 12),
+                    Text(
+                      _note!,
+                      style: const TextStyle(color: Colors.red),
+                      textAlign: TextAlign.center,
+                    ),
+                  ],
+
+                  // Result card (green).
+                  for (final item in _results) ...[
+                    const SizedBox(height: 16),
+                    Container(
+                      padding: const EdgeInsets.all(12),
+                      decoration: BoxDecoration(
+                        color: const Color(0xFFE8F5E9),
+                        borderRadius: BorderRadius.circular(12),
+                        border: Border.all(color: const Color(0xFFA5D6A7)),
+                      ),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          const Row(
+                            children: [
+                              Icon(
+                                Icons.check_circle,
+                                color: Color(0xFF1B7A3D),
+                              ),
+                              SizedBox(width: 6),
+                              Text(
+                                'Audio ready!',
+                                style: TextStyle(
+                                  color: Color(0xFF1B7A3D),
+                                  fontWeight: FontWeight.w700,
+                                  fontSize: 16,
+                                ),
+                              ),
+                            ],
+                          ),
+                          const SizedBox(height: 4),
+                          Text(
+                            '${item.id}.${item.ext}',
+                            style: const TextStyle(fontWeight: FontWeight.w700),
+                          ),
+                          Text(
+                            _resultMeta[item.id] ??
+                                '${item.ext.toUpperCase()} • ${item.voiceId}',
+                            style: const TextStyle(color: Colors.grey),
+                          ),
+                          AudioPlayerBar(
+                            file: File(item.filePath),
+                            title: item.displayTitle,
+                          ),
+                          Wrap(
+                            spacing: 8,
+                            runSpacing: 8,
+                            children: [
+                              ElevatedButton.icon(
+                                onPressed: () => _downloadResult(item),
+                                icon: const Icon(Icons.download, size: 18),
+                                label: Text(
+                                  _adPaidByItemId[item.id] == true
+                                      ? 'Download'
+                                      : 'Download • 1 ad',
+                                ),
+                                style: ElevatedButton.styleFrom(
+                                  backgroundColor: const Color(0xFF1E9E4A),
+                                  foregroundColor: Colors.white,
+                                ),
+                              ),
+                              OutlinedButton.icon(
+                                onPressed: () => _shareItem(item),
+                                icon: const Icon(Icons.share, size: 18),
+                                label: const Text('Share'),
+                              ),
+                            ],
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
+
+                  const SizedBox(height: 8),
+                ],
+              ),
             ),
-          ),
           ),
           // Panel slot (v1.0.14): fixed keyboard-aware height above
           // the tool row; the panel scrolls internally.

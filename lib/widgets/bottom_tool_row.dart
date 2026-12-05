@@ -58,7 +58,7 @@ class BottomToolRow extends StatelessWidget {
     return Container(
       height: 84,
       decoration: BoxDecoration(
-        color: Theme.of(context).scaffoldBackgroundColor,
+        color: Colors.white,
         border: Border(top: BorderSide(color: Colors.grey.shade300)),
       ),
       child: ListView.builder(
@@ -139,7 +139,7 @@ class BottomToolRow extends StatelessWidget {
                               : FontWeight.w500,
                           color: selected
                               ? Theme.of(context).colorScheme.primary
-                              : null,
+                              : const Color(0xFF111111),
                         ),
                       ),
                     ],
@@ -175,7 +175,7 @@ class BottomToolPanelHeader extends StatelessWidget {
     return Row(
       children: [
         IconButton(
-          icon: Icon(Icons.close, size: 20, color: dark ? Colors.white : null),
+          icon: const Icon(Icons.close, size: 20, color: Color(0xFF111111)),
           tooltip: 'Close',
           onPressed: onClose,
         ),
@@ -185,7 +185,7 @@ class BottomToolPanelHeader extends StatelessWidget {
             style: TextStyle(
               fontWeight: FontWeight.bold,
               fontSize: 15,
-              color: dark ? Colors.white : null,
+              color: const Color(0xFF111111),
             ),
           ),
         ),

@@ -37,7 +37,7 @@ class CaptionStylePicker extends StatelessWidget {
         Text(
           lang == 'ur' ? 'کیپشن اسٹائل' : 'Caption style',
           style: Theme.of(context).textTheme.titleMedium
-              ?.copyWith(color: dark ? Colors.white : null),
+              ?.copyWith(color: const Color(0xFF111111)),
         ),
         const SizedBox(height: 8),
         SizedBox(
@@ -86,14 +86,14 @@ class CaptionPresetPicker extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final labelColor = dark ? Colors.white70 : Colors.black87;
+    final labelColor = Colors.black87;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         Text(
           lang == 'ur' ? 'پری سیٹ' : 'Presets',
           style: Theme.of(context).textTheme.titleMedium
-              ?.copyWith(color: dark ? Colors.white : null),
+              ?.copyWith(color: const Color(0xFF111111)),
         ),
         const SizedBox(height: 8),
         SizedBox(
@@ -118,11 +118,9 @@ class CaptionPresetPicker extends StatelessWidget {
                 ),
                 selected: selected,
                 selectedColor: Colors.red,
-                backgroundColor: dark ? Colors.white12 : Colors.grey.shade200,
+                backgroundColor: Colors.grey.shade200,
                 side: BorderSide(
-                  color: selected
-                      ? Colors.red
-                      : (dark ? Colors.white24 : Colors.grey.shade300),
+                  color: selected ? Colors.red : (Colors.grey.shade300),
                 ),
                 onSelected: (_) => onPresetSelected(preset),
               );
@@ -153,7 +151,7 @@ class CaptionFontPicker extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final labelColor = dark ? Colors.white : Colors.black87;
+    final labelColor = Colors.black87;
     final fonts = CaptionFonts.forLang(lang);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -181,14 +179,10 @@ class CaptionFontPicker extends StatelessWidget {
                   alignment: Alignment.center,
                   padding: const EdgeInsets.symmetric(horizontal: 14),
                   decoration: BoxDecoration(
-                    color: selected
-                        ? (dark ? Colors.white24 : Colors.black12)
-                        : Colors.transparent,
+                    color: selected ? Colors.black12 : Colors.transparent,
                     borderRadius: BorderRadius.circular(16),
                     border: Border.all(
-                      color: selected
-                          ? (dark ? Colors.white : Colors.black87)
-                          : (dark ? Colors.white30 : Colors.grey.shade400),
+                      color: selected ? Colors.black87 : Colors.grey.shade400,
                       width: selected ? 2 : 1,
                     ),
                   ),
@@ -234,10 +228,7 @@ class CaptionPositionPicker extends StatelessWidget {
       children: [
         Text(
           lang == 'ur' ? 'جگہ' : 'Position',
-          style: TextStyle(
-            color: dark ? Colors.white : Colors.black87,
-            fontWeight: FontWeight.bold,
-          ),
+          style: TextStyle(color: Colors.black87, fontWeight: FontWeight.bold),
         ),
         const SizedBox(height: 8),
         SegmentedButton<CaptionPosition>(
@@ -287,10 +278,7 @@ class CaptionSizePicker extends StatelessWidget {
       children: [
         Text(
           lang == 'ur' ? 'سائز' : 'Size',
-          style: TextStyle(
-            color: dark ? Colors.white : Colors.black87,
-            fontWeight: FontWeight.bold,
-          ),
+          style: TextStyle(color: Colors.black87, fontWeight: FontWeight.bold),
         ),
         const SizedBox(height: 8),
         SegmentedButton<CaptionSize>(
@@ -328,10 +316,7 @@ class CaptionColourPicker extends StatelessWidget {
       children: [
         Text(
           lang == 'ur' ? 'رنگ' : 'Colour',
-          style: TextStyle(
-            color: dark ? Colors.white : Colors.black87,
-            fontWeight: FontWeight.bold,
-          ),
+          style: TextStyle(color: Colors.black87, fontWeight: FontWeight.bold),
         ),
         const SizedBox(height: 10),
         SizedBox(
@@ -352,9 +337,7 @@ class CaptionColourPicker extends StatelessWidget {
                     color: Color(c),
                     shape: BoxShape.circle,
                     border: Border.all(
-                      color: selected
-                          ? (dark ? Colors.white : Colors.black87)
-                          : Colors.white30,
+                      color: selected ? Colors.black87 : Colors.grey.shade400,
                       width: selected ? 4 : 1,
                     ),
                   ),
@@ -410,10 +393,7 @@ class CaptionAnimationPicker extends StatelessWidget {
       children: [
         Text(
           lang == 'ur' ? 'اینیمیشن' : 'Animation',
-          style: TextStyle(
-            color: dark ? Colors.white : Colors.black87,
-            fontWeight: FontWeight.bold,
-          ),
+          style: TextStyle(color: Colors.black87, fontWeight: FontWeight.bold),
         ),
         const SizedBox(height: 8),
         SizedBox(
@@ -430,14 +410,10 @@ class CaptionAnimationPicker extends StatelessWidget {
                 child: Container(
                   width: 88,
                   decoration: BoxDecoration(
-                    color: selected
-                        ? Colors.red
-                        : (dark ? Colors.white12 : Colors.grey.shade200),
+                    color: selected ? Colors.red : (Colors.grey.shade200),
                     borderRadius: BorderRadius.circular(14),
                     border: Border.all(
-                      color: selected
-                          ? Colors.red
-                          : (dark ? Colors.white24 : Colors.grey.shade300),
+                      color: selected ? Colors.red : (Colors.grey.shade300),
                     ),
                   ),
                   child: Column(
@@ -445,9 +421,7 @@ class CaptionAnimationPicker extends StatelessWidget {
                     children: [
                       Icon(
                         option.$2,
-                        color: selected
-                            ? Colors.white
-                            : (dark ? Colors.white70 : Colors.black87),
+                        color: selected ? Colors.white : (Colors.black87),
                       ),
                       const SizedBox(height: 5),
                       Text(
@@ -455,9 +429,7 @@ class CaptionAnimationPicker extends StatelessWidget {
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                         style: TextStyle(
-                          color: selected
-                              ? Colors.white
-                              : (dark ? Colors.white70 : Colors.black87),
+                          color: selected ? Colors.white : (Colors.black87),
                           fontWeight: selected
                               ? FontWeight.bold
                               : FontWeight.normal,
@@ -507,20 +479,14 @@ class CaptionFxControls extends StatelessWidget {
       child: Container(
         padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
         decoration: BoxDecoration(
-          color: on
-              ? Colors.red
-              : (dark ? Colors.white12 : Colors.grey.shade200),
+          color: on ? Colors.red : (Colors.grey.shade200),
           borderRadius: BorderRadius.circular(18),
-          border: Border.all(
-            color: on
-                ? Colors.red
-                : (dark ? Colors.white24 : Colors.grey.shade300),
-          ),
+          border: Border.all(color: on ? Colors.red : (Colors.grey.shade300)),
         ),
         child: Text(
           '$label ${on ? 'ON' : 'OFF'}',
           style: TextStyle(
-            color: on ? Colors.white : (dark ? Colors.white : Colors.black87),
+            color: on ? Colors.white : Colors.black87,
             fontWeight: on ? FontWeight.bold : FontWeight.normal,
           ),
         ),
@@ -535,10 +501,7 @@ class CaptionFxControls extends StatelessWidget {
       children: [
         Text(
           'FX',
-          style: TextStyle(
-            color: dark ? Colors.white : Colors.black87,
-            fontWeight: FontWeight.bold,
-          ),
+          style: TextStyle(color: Colors.black87, fontWeight: FontWeight.bold),
         ),
         const SizedBox(height: 8),
         Wrap(
@@ -725,13 +688,9 @@ class _StyleCardState extends State<_StyleCard> {
       child: Container(
         width: 168,
         decoration: BoxDecoration(
-          color: widget.dark ? const Color(0xFF1E1E1E) : null,
+          color: Colors.white,
           border: Border.all(
-            color: widget.isSelected
-                ? (widget.dark
-                      ? Colors.red
-                      : Theme.of(context).colorScheme.primary)
-                : (widget.dark ? Colors.white24 : Colors.grey.shade300),
+            color: widget.isSelected ? Colors.red : (Colors.grey.shade300),
             width: widget.isSelected ? 2.5 : 1,
           ),
           borderRadius: BorderRadius.circular(12),
@@ -741,7 +700,7 @@ class _StyleCardState extends State<_StyleCard> {
             Expanded(
               child: Container(
                 decoration: BoxDecoration(
-                  color: Colors.black,
+                  color: Colors.white,
                   borderRadius: const BorderRadius.vertical(
                     top: Radius.circular(11),
                   ),
@@ -798,7 +757,7 @@ class _StyleCardState extends State<_StyleCard> {
                       ? FontWeight.bold
                       : FontWeight.normal,
                   fontSize: 12,
-                  color: widget.dark ? Colors.white : null,
+                  color: const Color(0xFF111111),
                 ),
               ),
             ),

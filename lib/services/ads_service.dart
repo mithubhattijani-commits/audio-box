@@ -327,15 +327,10 @@ class _UnityBannerAdWidgetState extends State<UnityBannerAdWidget> {
         }
         return Container(
           height: 50,
-          color: Theme.of(context).colorScheme.surfaceContainerHighest,
+          color: Colors.white,
           child: Stack(
             alignment: Alignment.center,
             children: [
-              if (widget.forceShow && !_loaded)
-                const Text(
-                  'Advertisement',
-                  style: TextStyle(color: Colors.grey, fontSize: 12),
-                ),
               Visibility(
                 visible: _loaded || widget.forceShow,
                 maintainState: true,

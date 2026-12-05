@@ -58,9 +58,8 @@ class _AdvertisingBannerCarouselState extends State<AdvertisingBannerCarousel> {
     final next = RemoteConfigService.instance.config.advertisingBanner;
     setState(() {
       _config = next;
-      if (_index >= next.banners.length) {
-        _index = next.banners.isEmpty ? 0 : next.banners.length - 1;
-      }
+      final count = _effectiveBanners.length;
+      if (_index >= count) _index = count - 1;
     });
     if (_pageController.hasClients && _pageController.page?.round() != _index) {
       _pageController.jumpToPage(_index);
@@ -68,15 +67,29 @@ class _AdvertisingBannerCarouselState extends State<AdvertisingBannerCarousel> {
     _scheduleAutoplay();
   }
 
+  List<AdvertisingBannerItem> get _effectiveBanners {
+    // The two owner banners are mandatory. A disabled/empty/short remote
+    // config must never hide them: bundled defaults fill every gap.
+    if (!_config.enabled || _config.banners.isEmpty) {
+      return AdvertisingBannerConfig.defaultBanners;
+    }
+    if (_config.banners.length >= 2) return _config.banners;
+    final first = _config.banners.first;
+    final missing = AdvertisingBannerConfig.defaultBanners.firstWhere(
+      (item) => item.fallbackAsset != first.fallbackAsset,
+      orElse: () => AdvertisingBannerConfig.defaultBanners.last,
+    );
+    return [first, missing];
+  }
+
   void _scheduleAutoplay() {
     _autoplayTimer?.cancel();
     final seconds = _config.autoplaySeconds;
-    if (!_config.enabled || _config.banners.length < 2 || seconds <= 0) {
-      return;
-    }
+    final banners = _effectiveBanners;
+    if (banners.length < 2 || seconds <= 0) return;
     _autoplayTimer = Timer(Duration(seconds: seconds), () {
       if (!mounted || !_pageController.hasClients) return;
-      final next = (_index + 1) % _config.banners.length;
+      final next = (_index + 1) % banners.length;
       _pageController.animateToPage(
         next,
         duration: const Duration(milliseconds: 450),
@@ -153,10 +166,7 @@ class _AdvertisingBannerCarouselState extends State<AdvertisingBannerCarousel> {
 
   @override
   Widget build(BuildContext context) {
-    if (!_config.enabled || _config.banners.isEmpty) {
-      return const SizedBox.shrink();
-    }
-    final banners = _config.banners;
+    final banners = _effectiveBanners;
     final safeIndex = _index.clamp(0, banners.length - 1);
     final isUr = widget.lang == 'ur';
 
@@ -362,16 +372,26 @@ class _FlexibleBannerImageState extends State<_FlexibleBannerImage> {
       fit: BoxFit.contain,
     );
     if (widget.imageUrl.trim().isEmpty) return fallback;
-    return Image.network(
-      widget.imageUrl,
-      width: double.infinity,
-      height: double.infinity,
-      fit: BoxFit.contain,
-      frameBuilder: (context, child, frame, wasSynchronouslyLoaded) {
-        if (wasSynchronouslyLoaded || frame != null) return child;
-        return fallback;
-      },
-      errorBuilder: (_, _, _) => fallback,
+    // Bundled banner is always painted underneath, immediately. The
+    // remote image covers it only when it actually arrives; a slow,
+    // failed, blank or transparent remote response can never leave an
+    // empty placeholder.
+    return Stack(
+      fit: StackFit.expand,
+      children: [
+        fallback,
+        Image.network(
+          widget.imageUrl,
+          width: double.infinity,
+          height: double.infinity,
+          fit: BoxFit.contain,
+          frameBuilder: (context, child, frame, wasSynchronouslyLoaded) {
+            if (wasSynchronouslyLoaded || frame != null) return child;
+            return const SizedBox.expand();
+          },
+          errorBuilder: (_, _, _) => const SizedBox.expand(),
+        ),
+      ],
     );
   }
 }

@@ -69,7 +69,7 @@ class CaptionStylePanel extends StatelessWidget {
     return Container(
       padding: const EdgeInsets.all(12),
       decoration: BoxDecoration(
-        color: const Color(0xFF1A1A1A),
+        color: Colors.white,
         borderRadius: BorderRadius.circular(12),
       ),
       child: Column(
@@ -79,7 +79,7 @@ class CaptionStylePanel extends StatelessWidget {
             selectedPresetId: presetId,
             onPresetSelected: onPresetSelected,
             lang: lang,
-            dark: true,
+            dark: false,
             proUnlocked: proUnlocked,
           ),
           const SizedBox(height: 12),
@@ -87,7 +87,7 @@ class CaptionStylePanel extends StatelessWidget {
             selected: style,
             lang: lang,
             onStyleSelected: onStyleSelected,
-            dark: true,
+            dark: false,
             proUnlocked: proUnlocked,
           ),
           const SizedBox(height: 12),
@@ -95,7 +95,7 @@ class CaptionStylePanel extends StatelessWidget {
             animation: animation,
             onAnimationChanged: onAnimationChanged,
             lang: lang,
-            dark: true,
+            dark: false,
           ),
           const SizedBox(height: 12),
           CaptionStyleControls(
@@ -108,7 +108,7 @@ class CaptionStylePanel extends StatelessWidget {
             lang: lang,
             font: font,
             onFontChanged: onFontChanged,
-            dark: true,
+            dark: false,
             proUnlocked: proUnlocked,
             outline: fxOutline,
             onOutlineChanged: onOutlineChanged,
@@ -125,104 +125,6 @@ class CaptionStylePanel extends StatelessWidget {
   }
 }
 
-/// Dark editor toolbar: Split / Merge / + Line / Translate / Undo /
-/// Redo + total duration.
-class CaptionEditorToolbar extends StatelessWidget {
-  final Duration total;
-  final bool canUndo;
-  final bool canRedo;
-  final VoidCallback onSplit;
-  final VoidCallback onMerge;
-  final VoidCallback onAddLine;
-  final VoidCallback onUndo;
-  final VoidCallback onRedo;
-  final VoidCallback onTranslate;
-
-  const CaptionEditorToolbar({
-    super.key,
-    required this.total,
-    required this.canUndo,
-    required this.canRedo,
-    required this.onSplit,
-    required this.onMerge,
-    required this.onAddLine,
-    required this.onUndo,
-    required this.onRedo,
-    required this.onTranslate,
-  });
-
-  String _clock(Duration d) {
-    final m = d.inMinutes;
-    final s = d.inSeconds % 60;
-    return '${m.toString().padLeft(2, '0')}:${s.toString().padLeft(2, '0')}';
-  }
-
-  Widget _toolButton(
-    String label,
-    IconData icon,
-    VoidCallback? onTap, {
-    bool enabled = true,
-  }) {
-    return GestureDetector(
-      onTap: enabled ? onTap : null,
-      child: Opacity(
-        opacity: enabled ? 1 : 0.4,
-        child: Container(
-          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
-          decoration: BoxDecoration(
-            color: Colors.white12,
-            borderRadius: BorderRadius.circular(16),
-            border: Border.all(color: Colors.white24),
-          ),
-          child: Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Icon(icon, size: 14, color: Colors.white),
-              const SizedBox(width: 4),
-              Text(
-                label,
-                style: const TextStyle(color: Colors.white, fontSize: 13),
-              ),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      padding: const EdgeInsets.all(10),
-      decoration: BoxDecoration(
-        color: const Color(0xFF1A1A1A),
-        borderRadius: BorderRadius.circular(12),
-      ),
-      child: Row(
-        children: [
-          Expanded(
-            child: Wrap(
-              spacing: 6,
-              runSpacing: 6,
-              children: [
-                _toolButton('Split', Icons.call_split, onSplit),
-                _toolButton('Merge', Icons.merge_type, onMerge),
-                _toolButton('+ Line', Icons.add, onAddLine),
-                _toolButton('Translate', Icons.translate, onTranslate),
-                _toolButton('Undo', Icons.undo, onUndo, enabled: canUndo),
-                _toolButton('Redo', Icons.redo, onRedo, enabled: canRedo),
-              ],
-            ),
-          ),
-          Text(_clock(total), style: const TextStyle(color: Colors.white70)),
-        ],
-      ),
-    );
-  }
-}
-
-/// Dark timeline strip: one chip per caption line; the selected chip
-/// is green.
 class CaptionTimelineStrip extends StatelessWidget {
   final List<CaptionSegment> segments;
   final int selectedIndex;
@@ -240,7 +142,7 @@ class CaptionTimelineStrip extends StatelessWidget {
     return Container(
       padding: const EdgeInsets.all(10),
       decoration: BoxDecoration(
-        color: const Color(0xFF1A1A1A),
+        color: Colors.white,
         borderRadius: BorderRadius.circular(12),
       ),
       child: Column(
@@ -249,7 +151,7 @@ class CaptionTimelineStrip extends StatelessWidget {
           const Text(
             'TIMELINE',
             style: TextStyle(
-              color: Colors.white70,
+              color: Color(0xFF4B5563),
               fontWeight: FontWeight.bold,
               letterSpacing: 1,
             ),
@@ -272,13 +174,17 @@ class CaptionTimelineStrip extends StatelessWidget {
                       color: selected ? Colors.green : Colors.transparent,
                       borderRadius: BorderRadius.circular(8),
                       border: Border.all(
-                        color: selected ? Colors.green : Colors.white24,
+                        color: selected
+                            ? Colors.green
+                            : const Color(0xFFE5E7EB),
                       ),
                     ),
                     child: Text(
                       segments[i].timeLabel,
                       style: TextStyle(
-                        color: selected ? Colors.white : Colors.white70,
+                        color: selected
+                            ? Colors.white
+                            : const Color(0xFF4B5563),
                         fontWeight: selected
                             ? FontWeight.bold
                             : FontWeight.normal,
@@ -290,109 +196,6 @@ class CaptionTimelineStrip extends StatelessWidget {
               },
             ),
           ),
-        ],
-      ),
-    );
-  }
-}
-
-/// Selected-line editor card (dark): time chip, ±0.1s nudge, text,
-/// edit + delete.
-class SelectedCaptionLineCard extends StatelessWidget {
-  final CaptionSegment segment;
-  final ValueChanged<double> onNudge;
-  final VoidCallback onEdit;
-  final VoidCallback onDelete;
-
-  const SelectedCaptionLineCard({
-    super.key,
-    required this.segment,
-    required this.onNudge,
-    required this.onEdit,
-    required this.onDelete,
-  });
-
-  Widget _nudgeButton(String label, double delta) {
-    return GestureDetector(
-      onTap: () => onNudge(delta),
-      child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-        decoration: BoxDecoration(
-          color: Colors.white12,
-          borderRadius: BorderRadius.circular(14),
-          border: Border.all(color: Colors.white24),
-        ),
-        child: Text(label, style: const TextStyle(color: Colors.white)),
-      ),
-    );
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      padding: const EdgeInsets.all(12),
-      decoration: BoxDecoration(
-        color: const Color(0xFF1A1A1A),
-        borderRadius: BorderRadius.circular(12),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            children: [
-              Container(
-                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-                decoration: BoxDecoration(
-                  color: Colors.red,
-                  borderRadius: BorderRadius.circular(6),
-                ),
-                child: Text(
-                  segment.timeLabel,
-                  style: const TextStyle(
-                    color: Colors.white,
-                    fontWeight: FontWeight.bold,
-                    fontSize: 12,
-                  ),
-                ),
-              ),
-              const SizedBox(width: 8),
-              _nudgeButton('−0.1s', -0.1),
-              const SizedBox(width: 6),
-              _nudgeButton('+0.1s', 0.1),
-              const Spacer(),
-              IconButton(
-                icon: const Icon(Icons.edit, color: Colors.white70),
-                onPressed: onEdit,
-              ),
-              IconButton(
-                icon: const Icon(Icons.close, color: Colors.red),
-                onPressed: onDelete,
-              ),
-            ],
-          ),
-          const SizedBox(height: 8),
-          GestureDetector(
-            onTap: onEdit,
-            child: Row(
-              children: [
-                Expanded(
-                  child: Text(
-                    segment.text,
-                    style: const TextStyle(color: Colors.white, fontSize: 16),
-                  ),
-                ),
-                const Icon(Icons.edit, color: Colors.white54, size: 18),
-              ],
-            ),
-          ),
-          if (segment.translation.trim().isNotEmpty)
-            Padding(
-              padding: const EdgeInsets.only(top: 4),
-              child: Text(
-                segment.translation,
-                style: const TextStyle(color: Colors.white70, fontSize: 14),
-              ),
-            ),
         ],
       ),
     );
@@ -450,9 +253,9 @@ class _CaptionTextEditorPanelState extends State<CaptionTextEditorPanel> {
 
   InputDecoration _decoration(String label) => InputDecoration(
     labelText: label,
-    labelStyle: const TextStyle(color: Colors.white70),
+    labelStyle: const TextStyle(color: Color(0xFF4B5563)),
     enabledBorder: const OutlineInputBorder(
-      borderSide: BorderSide(color: Colors.white24),
+      borderSide: BorderSide(color: Color(0xFFE5E7EB)),
     ),
     focusedBorder: const OutlineInputBorder(
       borderSide: BorderSide(color: Colors.red),
@@ -465,7 +268,7 @@ class _CaptionTextEditorPanelState extends State<CaptionTextEditorPanel> {
     return Container(
       padding: const EdgeInsets.all(12),
       decoration: BoxDecoration(
-        color: const Color(0xFF1A1A1A),
+        color: Colors.white,
         borderRadius: BorderRadius.circular(12),
       ),
       child: Column(
@@ -474,7 +277,7 @@ class _CaptionTextEditorPanelState extends State<CaptionTextEditorPanel> {
           TextField(
             controller: _text,
             maxLines: 2,
-            style: const TextStyle(color: Colors.white, fontSize: 17),
+            style: const TextStyle(color: Color(0xFF111111), fontSize: 17),
             decoration: _decoration(
               isUr ? 'کیپشن ٹیکسٹ بدلیں' : 'Edit caption text',
             ),
@@ -486,7 +289,7 @@ class _CaptionTextEditorPanelState extends State<CaptionTextEditorPanel> {
                 child: TextField(
                   controller: _translation,
                   maxLines: 1,
-                  style: const TextStyle(color: Colors.white),
+                  style: const TextStyle(color: Color(0xFF111111)),
                   decoration: _decoration(isUr ? 'دوسری لائن' : 'Second line'),
                 ),
               ),
@@ -498,7 +301,7 @@ class _CaptionTextEditorPanelState extends State<CaptionTextEditorPanel> {
                   keyboardType: const TextInputType.numberWithOptions(
                     decimal: true,
                   ),
-                  style: const TextStyle(color: Colors.white),
+                  style: const TextStyle(color: Color(0xFF111111)),
                   decoration: _decoration('Start'),
                 ),
               ),
@@ -510,7 +313,7 @@ class _CaptionTextEditorPanelState extends State<CaptionTextEditorPanel> {
                   keyboardType: const TextInputType.numberWithOptions(
                     decimal: true,
                   ),
-                  style: const TextStyle(color: Colors.white),
+                  style: const TextStyle(color: Color(0xFF111111)),
                   decoration: _decoration('End'),
                 ),
               ),
