@@ -446,7 +446,7 @@ class _TtsScreenState extends State<TtsScreen> with WidgetsBindingObserver {
     final voice = _effectiveVoice;
     final lang = _effectiveLang;
 
-    if (!widget.coins.canGenerate) {
+    if (voice.engine != TtsEngine.kokoro && !widget.coins.canGenerate) {
       setState(() => _note = 'Daily limit reached (10 generations/day).');
       return;
     }
@@ -796,6 +796,7 @@ class _TtsScreenState extends State<TtsScreen> with WidgetsBindingObserver {
     // the approved 17 Nov TTS mockup itself shows Aoede / Charon /
     // "Urdu Neural" under the voice names, so the mockup wins here.
     if (voice.engine == TtsEngine.gemini) return voice.apiVoice;
+    if (voice.engine == TtsEngine.kokoro) return 'Offline Urdu';
     return 'Urdu Neural';
   }
 
@@ -885,8 +886,8 @@ class _TtsScreenState extends State<TtsScreen> with WidgetsBindingObserver {
   /// A voice lands in the Gemini group only when its engine is
   /// [TtsEngine.gemini]; anything else goes to the English group.
   Widget _groupedVoiceGrids(List<TtsVoice> voices) {
-    final gemini = voices.where((v) => v.engine == TtsEngine.gemini).toList();
-    final other = voices.where((v) => v.engine != TtsEngine.gemini).toList();
+    final gemini = voices.where((v) => v.engine != TtsEngine.edge).toList();
+    final other = voices.where((v) => v.engine == TtsEngine.edge).toList();
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
