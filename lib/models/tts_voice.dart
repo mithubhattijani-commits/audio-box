@@ -3,7 +3,7 @@
 /// Gemini voices go through the proxy's POST /tts endpoint (Aoede/Charon,
 /// max 2000 chars per call). Edge voices go through POST /edge-tts
 /// (ur-PK-AsadNeural / ur-PK-UzmaNeural, max 600 chars ≈ 1 minute).
-enum TtsEngine { gemini, edge }
+enum TtsEngine { gemini, edge, kokoro }
 
 class TtsVoice {
   final String id;
@@ -99,6 +99,26 @@ class TtsVoice {
       engine: TtsEngine.gemini,
       apiVoice: 'Zephyr',
       isPremium: true,
+    ),
+    // Kokoro offline Urdu voices: on-device, unlimited, not gated by
+    // the remote config (availableVoices always includes them). The
+    // ~90 MB voice pack downloads once in the background / from the
+    // Coins screen Engines section.
+    TtsVoice(
+      id: 'kokoro_female',
+      label: 'Ayesha — Offline Urdu',
+      gender: 'Female',
+      engine: TtsEngine.kokoro,
+      apiVoice: 'hf_beta',
+      isPremium: false,
+    ),
+    TtsVoice(
+      id: 'kokoro_male',
+      label: 'Bilal — Offline Urdu',
+      gender: 'Male',
+      engine: TtsEngine.kokoro,
+      apiVoice: 'hm_omega',
+      isPremium: false,
     ),
   ];
 

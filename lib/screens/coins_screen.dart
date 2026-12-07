@@ -6,6 +6,7 @@ import '../config.dart';
 import '../l10n/strings.dart';
 import '../services/ads_service.dart';
 import '../services/coins_service.dart';
+import '../services/kokoro_pack.dart';
 import '../services/on_device_transcription_service.dart';
 import '../services/referral_service.dart';
 import '../services/remote_config_service.dart';
@@ -244,6 +245,12 @@ class _EnginesSectionState extends State<_EnginesSection> {
   int? _bytes;
   bool _checked = false;
 
+  // Kokoro offline Urdu voice pack (same state pattern as Whisper).
+  bool _kokoroReady = false;
+  bool _kokoroDownloading = false;
+  double _kokoroProgress = 0;
+  bool _kokoroChecked = false;
+
   @override
   void initState() {
     super.initState();
@@ -253,11 +260,19 @@ class _EnginesSectionState extends State<_EnginesSection> {
   Future<void> _check() async {
     final ready = await OnDeviceTranscriptionService.whisperModelReady();
     final bytes = await OnDeviceTranscriptionService.modelBytesOnDisk();
+    bool kokoroReady = false;
+    try {
+      kokoroReady = await KokoroPack.isReady();
+    } catch (_) {
+      kokoroReady = false;
+    }
     if (!mounted) return;
     setState(() {
       _ready = ready;
       _bytes = bytes;
       _checked = true;
+      _kokoroReady = kokoroReady;
+      _kokoroChecked = true;
     });
   }
 
@@ -278,6 +293,30 @@ class _EnginesSectionState extends State<_EnginesSection> {
       await _check();
     }
   }
+
+  Future<void> _downloadKokoro() async {
+    if (_kokoroDownloading) return;
+    setState(() {
+      _kokoroDownloading = true;
+      _kokoroProgress = 0;
+    });
+    try {
+      await KokoroPack.ensurePack(
+        onProgress: (p) {
+          if (mounted) setState(() => _kokoroProgress = p);
+        },
+      );
+    } catch (_) {
+      // Download failed (offline etc.): the row returns to the
+      // Download button after _check() so the user can retry.
+    } finally {
+      if (mounted) setState(() => _kokoroDownloading = false);
+      await _check();
+    }
+  }
+
+  String get _kokoroSizeLabel =>
+      '~${(KokoroPack.totalBytes / (1024 * 1024)).round()} MB';
 
   String get _sizeLabel {
     final b = _bytes;
@@ -350,6 +389,57 @@ class _EnginesSectionState extends State<_EnginesSection> {
               const SizedBox(height: 4),
               const Text(
                 'Downloading the Whisper model — one time only.',
+                style: TextStyle(color: Colors.grey, fontSize: 12),
+              ),
+            ],
+            const SizedBox(height: 16),
+            Row(
+              children: [
+                const Icon(Icons.record_voice_over, color: Colors.teal),
+                const SizedBox(width: 12),
+                const Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        'Urdu Voice — offline TTS',
+                        style: TextStyle(fontWeight: FontWeight.w600),
+                      ),
+                      Text(
+                        'Ayesha / Bilal voices, works offline',
+                        style: TextStyle(color: Colors.grey, fontSize: 13),
+                      ),
+                    ],
+                  ),
+                ),
+                if (!_kokoroChecked)
+                  const SizedBox(
+                    width: 20,
+                    height: 20,
+                    child: CircularProgressIndicator(strokeWidth: 2),
+                  )
+                else if (_kokoroReady)
+                  Chip(
+                    label: Text('Ready • $_kokoroSizeLabel'),
+                    backgroundColor: Colors.green.shade50,
+                  )
+                else
+                  FilledButton(
+                    onPressed: _kokoroDownloading ? null : _downloadKokoro,
+                    child: Text(
+                      _kokoroDownloading
+                          ? '${(_kokoroProgress * 100).round()}%'
+                          : 'Download • $_kokoroSizeLabel',
+                    ),
+                  ),
+              ],
+            ),
+            if (_kokoroDownloading) ...[
+              const SizedBox(height: 12),
+              LinearProgressIndicator(value: _kokoroProgress),
+              const SizedBox(height: 4),
+              const Text(
+                'Downloading the Urdu voice pack — one time only.',
                 style: TextStyle(color: Colors.grey, fontSize: 12),
               ),
             ],

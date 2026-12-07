@@ -7,6 +7,7 @@ import 'package:http/http.dart' as http;
 import 'package:path_provider/path_provider.dart';
 
 import '../models/tts_voice.dart';
+import 'kokoro_tts_service.dart';
 import 'remote_config_service.dart';
 
 /// Result of generating one text chunk.
@@ -52,22 +53,28 @@ class TtsService {
   static const int geminiMaxChars = 1500;
   static const int edgeMaxChars = 550;
 
+  /// Kokoro offline Urdu: on-device, no proxy limit; 700 chars per
+  /// chunk keeps generation time/memory bounded on the phone.
+  static const int kokoroMaxChars = 700;
+
   /// v1.0.10 — display limit for the character counter (the proxy's
   /// documented per-call limit; chunking stays conservative at
   /// [geminiMaxChars]/[edgeMaxChars] above, so long text auto-splits
   /// into parts even before the counter hits this number).
   static const int geminiDisplayMaxChars = 2000;
   static const int edgeDisplayMaxChars = 600;
+  static const int kokoroDisplayMaxChars = 700;
 
   /// Rough speech rate used for the live cost estimate: ~800 chars
   /// ≈ 1 minute of audio ≈ [CoinsService.coinsPerMinute] coins.
   static const int charsPerMinute = 800;
 
   /// Display limit for the character counter for [voice].
-  static int displayMaxChars(TtsVoice voice) =>
-      voice.engine == TtsEngine.gemini
-          ? geminiDisplayMaxChars
-          : edgeDisplayMaxChars;
+  static int displayMaxChars(TtsVoice voice) => switch (voice.engine) {
+        TtsEngine.gemini => geminiDisplayMaxChars,
+        TtsEngine.edge => edgeDisplayMaxChars,
+        TtsEngine.kokoro => kokoroDisplayMaxChars,
+      };
 
   /// Auto language detect: text containing Urdu/Arabic-script
   /// characters is Urdu, anything else is English.
@@ -102,6 +109,9 @@ class TtsService {
   static List<TtsVoice> availableVoices() {
     final cfg = RemoteConfigService.instance.config.tts;
     return TtsVoice.all.where((v) {
+      // Kokoro offline voices are always offered: on-device and
+      // unlimited, so they are not remote-config gated.
+      if (v.engine == TtsEngine.kokoro) return true;
       if (!cfg.voices.contains(v.id)) return false;
       if (v.engine == TtsEngine.gemini && !cfg.geminiEnabled) return false;
       if (v.engine == TtsEngine.edge && !cfg.edgeEnabled) return false;
@@ -126,8 +136,11 @@ class TtsService {
   /// Split [text] into ~1-minute chunks for [voice].
   /// Splits on sentence boundaries first, then on words for long sentences.
   static List<String> chunkText(String text, TtsVoice voice) {
-    final maxChars =
-        voice.engine == TtsEngine.gemini ? geminiMaxChars : edgeMaxChars;
+    final maxChars = switch (voice.engine) {
+      TtsEngine.gemini => geminiMaxChars,
+      TtsEngine.edge => edgeMaxChars,
+      TtsEngine.kokoro => kokoroMaxChars,
+    };
     final clean = text.replaceAll(RegExp(r'\s+'), ' ').trim();
     if (clean.isEmpty) return [];
     if (clean.length <= maxChars) return [clean];
@@ -182,6 +195,11 @@ class TtsService {
     TtsVoice voice, {
     String lang = 'ur',
   }) async {
+    // Kokoro offline: unlimited on-device generation, so there is no
+    // Gemini/Edge fallback — errors propagate to the caller.
+    if (voice.engine == TtsEngine.kokoro) {
+      return _generateKokoro(text, voice);
+    }
     final cfg = RemoteConfigService.instance.config.tts;
     final useGemini =
         voice.engine == TtsEngine.gemini && cfg.geminiEnabled;
@@ -225,10 +243,20 @@ class TtsService {
     TtsVoice voice, {
     String lang = 'ur',
   }) async {
+    if (voice.engine == TtsEngine.kokoro) {
+      return _generateKokoro(text, voice);
+    }
     if (voice.engine == TtsEngine.gemini) {
       return _generateGemini(text, voice, lang);
     }
     return _generateEdgeWithGeminiFallback(text, voice, lang);
+  }
+
+  /// Kokoro offline Urdu: generated entirely on-device (WAV out).
+  /// No fallback to Gemini/Edge — errors propagate.
+  Future<GeneratedAudio> _generateKokoro(String text, TtsVoice voice) async {
+    final bytes = await KokoroTtsService.generateWav(text, voice.apiVoice);
+    return GeneratedAudio(bytes: bytes, ext: 'wav', model: 'offline');
   }
 
   Future<GeneratedAudio> _generateGemini(

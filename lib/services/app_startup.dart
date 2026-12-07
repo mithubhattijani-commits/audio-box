@@ -3,6 +3,7 @@ import 'dart:async';
 import 'ads_service.dart';
 import 'app_open_ad_service.dart';
 import 'google_auth_service.dart';
+import 'kokoro_pack.dart';
 import 'launcher_icon_service.dart';
 import 'referral_service.dart';
 import 'remote_config_service.dart';
@@ -85,6 +86,17 @@ class AppStartup {
     // Share & Earn (v1.0.14): backgrounded, never blocks startup.
     // Runs after Supabase/Unity/Coins init above.
     unawaited(ReferralService.instance.init());
+    // Kokoro offline Urdu voice pack: auto-download once in the
+    // background (ensurePack no-ops when already downloaded).
+    // Never blocks the splash and is fail-soft: a failed download
+    // just leaves the manual Download button in Coins > AI Engines.
+    unawaited(() async {
+      try {
+        await KokoroPack.ensurePack();
+      } catch (_) {
+        // Offline / download failed: retry next launch or manually.
+      }
+    }());
     report(0.80, 'Almost ready...');
 
     // Minimum splash time so the picture and the 1-100 count are
