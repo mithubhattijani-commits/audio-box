@@ -9,6 +9,7 @@ import 'package:whisper_ggml_plus/whisper_ggml_plus.dart';
 import 'caption_service.dart';
 import 'caption_styles.dart';
 import 'coins_service.dart';
+import 'fastconformer_service.dart';
 
 /// On-device transcription (v1.0.14) — Whisper tiny via whisper.cpp,
 /// ported from Jaani Studio's `FileCaptionEngine`
@@ -33,8 +34,14 @@ import 'coins_service.dart';
 ///   the Generator / Video Maker screens can switch engines without
 ///   UI changes.
 ///
-/// Shruti Urdu is NOT in this file (second priority per PLAN §3 —
-/// Whisper tiny already covers UR+EN in one model).
+/// Urdu routing (v1.0.22): Urdu on-device captions go to the Urdu
+/// FastConformer model first (WER 11.7% vs Whisper tiny 51.9% in
+/// the 2026-12-09 test, real word timestamps) on phones where its
+/// engine runs (arm64/x86_64); ANY failure there — model download,
+/// load, empty result — falls back to Whisper tiny inside the same
+/// charge, so the user never pays twice and never gets nothing
+/// where Whisper would have worked. English stays on Whisper.
+/// Price is unchanged: 100 coins per file/video either way.
 class OnDeviceTranscriptionService {
   /// Public Hugging Face URL of the stock tiny model (same file
   /// Jaani Studio already downloads in production).
@@ -185,6 +192,28 @@ class OnDeviceTranscriptionService {
     void Function(double progress)? onModelDownloadProgress,
     void Function(double progress)? onProgress,
   }) async {
+    // Urdu first choice (v1.0.22): FastConformer, where supported.
+    // Any failure falls through to the Whisper path below.
+    if (lang == 'ur' && FastConformerService.supported) {
+      File? wav;
+      try {
+        wav = await extractWav16k(file);
+        final segments = await FastConformerService.transcribeWav(
+          await wav.readAsBytes(),
+          onModelDownloadProgress: onModelDownloadProgress,
+          onProgress: onProgress,
+        );
+        onProgress?.call(1.0);
+        return segments;
+      } catch (_) {
+        // FastConformer unavailable/failed: Whisper fallback below
+        // (same charge; refund still applies if that also fails).
+      } finally {
+        try {
+          await wav?.delete();
+        } catch (_) {}
+      }
+    }
     try {
       await ensureWhisperModel(onProgress: onModelDownloadProgress);
     } catch (_) {
@@ -192,7 +221,7 @@ class OnDeviceTranscriptionService {
     }
     // Whisper needs 16 kHz mono WAV; extract it with the ffmpeg the
     // app already ships (works for audio AND video files).
-    final wav = await _extractWav(file);
+    final wav = await extractWav16k(file);
     try {
       final controller = WhisperController();
       final result = await controller.transcribe(
@@ -304,7 +333,7 @@ class OnDeviceTranscriptionService {
   /// Extract [input] as 16 kHz mono WAV into the temp dir (the
   /// format whisper expects). Throws when ffmpeg fails or the file
   /// has no audio track.
-  static Future<File> _extractWav(File input) async {
+  static Future<File> extractWav16k(File input) async {
     final tmp = await Directory.systemTemp.createTemp('ab_whisper_');
     final outPath = '${tmp.path}/caption_audio.wav';
     final session = await FFmpegKit.execute(

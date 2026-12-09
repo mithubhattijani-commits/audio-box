@@ -2,7 +2,9 @@ import 'dart:async';
 
 import 'ads_service.dart';
 import 'app_open_ad_service.dart';
+import 'fastconformer_service.dart';
 import 'google_auth_service.dart';
+import 'install_count_service.dart';
 import 'kokoro_pack.dart';
 import 'launcher_icon_service.dart';
 import 'referral_service.dart';
@@ -97,6 +99,24 @@ class AppStartup {
         // Offline / download failed: retry next launch or manually.
       }
     }());
+    // Urdu FastConformer captions model (v1.0.22): same standing
+    // rule — auto-download once in the background where the engine
+    // runs (arm64/x86_64); manual button in Coins > AI Engines.
+    // ensureModel no-ops when already installed, never re-downloads
+    // on app updates, and shares one transfer with manual/first use.
+    if (FastConformerService.supported) {
+      unawaited(() async {
+        try {
+          await FastConformerService.ensureModel();
+        } catch (_) {
+          // Offline / download failed: retry next launch, manually,
+          // or Whisper fallback at transcription time.
+        }
+      }());
+    }
+    // Anonymous install count (v1.0.22): random install UUID +
+    // version only, throttled to once per 12 hours, fail-soft.
+    unawaited(InstallCountService.ping());
     report(0.80, 'Almost ready...');
 
     // Minimum splash time so the picture and the 1-100 count are

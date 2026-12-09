@@ -2,7 +2,7 @@ name: audio_box
 description: "Magic Box From Jaani — text-to-speech studio by Nigraan TV. Type text, get audio (Gemini + Edge voices), earn coins by watching Unity rewarded ads."
 publish_to: 'none'
 
-version: 1.0.21+22
+version: 1.0.22+23
 
 environment:
   sdk: ^3.13.7
@@ -74,6 +74,15 @@ dependencies:
   # Models are the streaming graphs (8.6 MB) downloaded once on
   # first use, never bundled.
   onnxruntime: ^1.4.1
+  # Urdu FastConformer captions (v1.0.22): transcribe.cpp engine
+  # (MIT) via the transcribe_cpp package. Pinned exactly: 0.1.4
+  # links transcribe.cpp v0.3.1, whose word timestamps + custom
+  # GGUF catalogue entry were verified for the Urdu model; a newer
+  # engine must be re-verified before bumping. Android arm64/x86_64
+  # only — armeabi-v7a falls back to Whisper (capability check in
+  # fastconformer_service.dart). Model (135 MB, CC BY 4.0) is
+  # downloaded once at runtime, never bundled.
+  transcribe_cpp: 0.1.4
 
 dev_dependencies:
   flutter_test:

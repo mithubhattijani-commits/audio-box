@@ -6,6 +6,7 @@ import '../config.dart';
 import '../l10n/strings.dart';
 import '../services/ads_service.dart';
 import '../services/coins_service.dart';
+import '../services/fastconformer_service.dart';
 import '../services/kokoro_pack.dart';
 import '../services/on_device_transcription_service.dart';
 import '../services/referral_service.dart';
@@ -251,6 +252,12 @@ class _EnginesSectionState extends State<_EnginesSection> {
   double _kokoroProgress = 0;
   bool _kokoroChecked = false;
 
+  // Urdu FastConformer captions model (v1.0.22, same pattern).
+  bool _fcReady = false;
+  bool _fcDownloading = false;
+  double _fcProgress = 0;
+  bool _fcChecked = false;
+
   @override
   void initState() {
     super.initState();
@@ -266,6 +273,7 @@ class _EnginesSectionState extends State<_EnginesSection> {
     } catch (_) {
       kokoroReady = false;
     }
+    final fcReady = await FastConformerService.isReady();
     if (!mounted) return;
     setState(() {
       _ready = ready;
@@ -273,6 +281,8 @@ class _EnginesSectionState extends State<_EnginesSection> {
       _checked = true;
       _kokoroReady = kokoroReady;
       _kokoroChecked = true;
+      _fcReady = fcReady;
+      _fcChecked = true;
     });
   }
 
@@ -314,6 +324,30 @@ class _EnginesSectionState extends State<_EnginesSection> {
       await _check();
     }
   }
+
+  Future<void> _downloadFastConformer() async {
+    if (_fcDownloading) return;
+    setState(() {
+      _fcDownloading = true;
+      _fcProgress = 0;
+    });
+    try {
+      await FastConformerService.ensureModel(
+        onProgress: (p) {
+          if (mounted) setState(() => _fcProgress = p);
+        },
+      );
+    } catch (_) {
+      // Download failed (offline etc.): the row returns to the
+      // Download button after _check() so the user can retry.
+    } finally {
+      if (mounted) setState(() => _fcDownloading = false);
+      await _check();
+    }
+  }
+
+  String get _fcSizeLabel =>
+      '~${(FastConformerService.modelBytes / (1024 * 1024)).round()} MB';
 
   String get _kokoroSizeLabel =>
       '~${(KokoroPack.totalBytes / (1024 * 1024)).round()} MB';
@@ -443,6 +477,67 @@ class _EnginesSectionState extends State<_EnginesSection> {
                 style: TextStyle(color: Colors.grey, fontSize: 12),
               ),
             ],
+            const SizedBox(height: 16),
+            // Urdu FastConformer (v1.0.22): best Urdu captions,
+            // on-device. arm64/x86_64 only; other phones keep
+            // Whisper for Urdu automatically.
+            Row(
+              children: [
+                const Icon(Icons.subtitles, color: Colors.teal),
+                const SizedBox(width: 12),
+                const Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        'Urdu Captions — FastConformer',
+                        style: TextStyle(fontWeight: FontWeight.w600),
+                      ),
+                      Text(
+                        'Best Urdu captions, offline, 100 coins per file/video',
+                        style: TextStyle(color: Colors.grey, fontSize: 13),
+                      ),
+                    ],
+                  ),
+                ),
+                if (!FastConformerService.supported)
+                  const Chip(label: Text('Whisper on this phone'))
+                else if (!_fcChecked)
+                  const SizedBox(
+                    width: 20,
+                    height: 20,
+                    child: CircularProgressIndicator(strokeWidth: 2),
+                  )
+                else if (_fcReady)
+                  Chip(
+                    label: Text('Ready • $_fcSizeLabel'),
+                    backgroundColor: Colors.green.shade50,
+                  )
+                else
+                  FilledButton(
+                    onPressed: _fcDownloading ? null : _downloadFastConformer,
+                    child: Text(
+                      _fcDownloading
+                          ? '${(_fcProgress * 100).round()}%'
+                          : 'Download • $_fcSizeLabel',
+                    ),
+                  ),
+              ],
+            ),
+            if (_fcDownloading) ...[
+              const SizedBox(height: 12),
+              LinearProgressIndicator(value: _fcProgress),
+              const SizedBox(height: 4),
+              const Text(
+                'Downloading the Urdu captions model — one time only.',
+                style: TextStyle(color: Colors.grey, fontSize: 12),
+              ),
+            ],
+            const SizedBox(height: 8),
+            const Text(
+              FastConformerService.attribution,
+              style: TextStyle(color: Colors.grey, fontSize: 11),
+            ),
           ],
         ),
       ),
