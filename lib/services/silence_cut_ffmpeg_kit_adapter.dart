@@ -2,6 +2,7 @@
 /// `ffmpeg_kit_flutter_new` import karti hai — wahi API jo
 /// clipping/video-export services pehle se use kar rahi hain
 /// (executeWithArgumentsAsync + log/statistics callbacks).
+library;
 import 'dart:async';
 
 import 'package:ffmpeg_kit_flutter_new/ffmpeg_kit.dart';

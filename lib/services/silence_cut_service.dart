@@ -5,6 +5,7 @@
 /// Dart and testable. The real adapter for the already-installed
 /// `ffmpeg_kit_flutter_new` package is in
 /// `integration/silence_cut_ffmpeg_kit_adapter.dart`.
+library;
 import 'silence_cut_command_builder.dart';
 import 'silence_cut_models.dart';
 import 'silence_segment_logic.dart';
