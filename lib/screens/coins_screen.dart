@@ -2,6 +2,8 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 
+import '../widgets/tool_dashboard_header.dart';
+
 import '../config.dart';
 import '../l10n/strings.dart';
 import '../services/ads_service.dart';
@@ -88,6 +90,12 @@ class _CoinsScreenState extends State<CoinsScreen> {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
+            const ToolDashboardHeader(
+              icon: Icons.monetization_on,
+              title: 'Coins',
+              subtitle: 'Ads dekhen, coins kamayen, har tool use karen.',
+            ),
+            const SizedBox(height: 16),
             Card(
               color: Theme.of(context).colorScheme.primary,
               child: Padding(
