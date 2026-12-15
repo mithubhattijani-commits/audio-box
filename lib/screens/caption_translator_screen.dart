@@ -3,6 +3,9 @@ import 'dart:io';
 
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
+
+import '../widgets/tool_dashboard_header.dart';
+
 import 'package:flutter/services.dart';
 
 import '../services/audio_download_service.dart';
@@ -380,6 +383,12 @@ class _CaptionTranslatorScreenState extends State<CaptionTranslatorScreen> {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
+            const ToolDashboardHeader(
+              icon: Icons.translate,
+              title: 'Caption Translator',
+              subtitle: 'Captions ka tarjuma Urdu/English mein.',
+            ),
+            const SizedBox(height: 16),
             Row(
               children: [
                 Expanded(
