@@ -107,6 +107,12 @@ class MainActivity : FlutterActivity() {
                 else -> result.notImplemented()
             }
         }
+        // Animation Clips encoder (v1.0.23): hardware AVC +
+        // MediaMuxer, frames streamed from Dart as YUV420.
+        MethodChannel(
+            flutterEngine.dartExecutor.binaryMessenger,
+            "audio_box/animation_encoder",
+        ).setMethodCallHandler(AnimationEncoder())
     }
 
     /// Launcher icon switch (v1.0.13). "classic" = the red-speaker

@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import '../config.dart';
 import '../l10n/strings.dart';
 import '../services/ads_service.dart';
+import '../services/animation_pack.dart';
 import '../services/coins_service.dart';
 import '../services/fastconformer_service.dart';
 import '../services/kokoro_pack.dart';
@@ -210,8 +211,8 @@ class _CoinsScreenState extends State<CoinsScreen> {
             const SizedBox(height: 12),
             Text(
               Localizations.localeOf(context).languageCode == 'ur'
-                  ? 'کیپشنز: ہر فائل/ویڈیو کے لیے 100 کوائنز، دونوں انجنوں پر۔ وائرل کلپس: 100 کوائنز فی ویڈیو۔ پرو اسٹائل/فونٹ/پری سیٹ فی پروجیکٹ ایک بار اضافی 50 کوائنز۔ برن اِن 10 کوائنز فی منٹ اور ترجمہ 25 کوائنز فی منٹ الگ ہیں۔'
-                  : 'Caption generation: 100 coins per file/video on either engine. Viral Clips: 100 coins per video. Pro style/font/preset: +50 once per project. Burn-in (10/min) and caption translation (25/min) are charged separately.',
+                  ? 'کیپشنز: ہر فائل/ویڈیو کے لیے 100 کوائنز، دونوں انجنوں پر۔ وائرل کلپس: 100 کوائنز فی ویڈیو۔ اینیمیشن کلپس: 50 کوائنز فی کلپ۔ پرو اسٹائل/فونٹ/پری سیٹ فی پروجیکٹ ایک بار اضافی 50 کوائنز۔ برن اِن 10 کوائنز فی منٹ اور ترجمہ 25 کوائنز فی منٹ الگ ہیں۔'
+                  : 'Caption generation: 100 coins per file/video on either engine. Viral Clips: 100 coins per video. Animation Clips: 50 coins per clip. Pro style/font/preset: +50 once per project. Burn-in (10/min) and caption translation (25/min) are charged separately.',
               style: const TextStyle(color: Colors.grey, fontSize: 12),
             ),
             const SizedBox(height: 16),
@@ -254,6 +255,12 @@ class _EnginesSectionState extends State<_EnginesSection> {
   double _kokoroProgress = 0;
   bool _kokoroChecked = false;
 
+  // Animation template pack (v1.0.23, same pattern).
+  bool _animReady = false;
+  bool _animDownloading = false;
+  double _animProgress = 0;
+  bool _animChecked = false;
+
   // Urdu FastConformer captions model (v1.0.22, same pattern).
   bool _fcReady = false;
   bool _fcDownloading = false;
@@ -276,6 +283,7 @@ class _EnginesSectionState extends State<_EnginesSection> {
       kokoroReady = false;
     }
     final fcReady = await FastConformerService.isReady();
+    final animReady = await AnimationPack.isReady();
     if (!mounted) return;
     setState(() {
       _ready = ready;
@@ -285,6 +293,8 @@ class _EnginesSectionState extends State<_EnginesSection> {
       _kokoroChecked = true;
       _fcReady = fcReady;
       _fcChecked = true;
+      _animReady = animReady;
+      _animChecked = true;
     });
   }
 
@@ -347,6 +357,29 @@ class _EnginesSectionState extends State<_EnginesSection> {
       await _check();
     }
   }
+
+  Future<void> _downloadAnimationPack() async {
+    if (_animDownloading) return;
+    setState(() {
+      _animDownloading = true;
+      _animProgress = 0;
+    });
+    try {
+      await AnimationPack.ensurePack(
+        onProgress: (p) {
+          if (mounted) setState(() => _animProgress = p);
+        },
+      );
+    } catch (_) {
+      // Offline etc.: row returns to Download after _check().
+      // The tool still works on bundled templates meanwhile.
+    } finally {
+      if (mounted) setState(() => _animDownloading = false);
+      await _check();
+    }
+  }
+
+  String get _animSizeLabel => '~${AnimationPack.sizeKb.round()} KB';
 
   String get _fcSizeLabel =>
       '~${(FastConformerService.modelBytes / (1024 * 1024)).round()} MB';
@@ -532,6 +565,60 @@ class _EnginesSectionState extends State<_EnginesSection> {
               const SizedBox(height: 4),
               const Text(
                 'Downloading the Urdu captions model — one time only.',
+                style: TextStyle(color: Colors.grey, fontSize: 12),
+              ),
+            ],
+            const SizedBox(height: 16),
+            // Animation Clips template pack (v1.0.23): 15 style
+            // templates + posters, download-once. Bundled
+            // fallback works without it.
+            Row(
+              children: [
+                const Icon(Icons.animation, color: Colors.teal),
+                const SizedBox(width: 12),
+                const Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        'Animation Clips — style pack',
+                        style: TextStyle(fontWeight: FontWeight.w600),
+                      ),
+                      Text(
+                        '15 animation styles, 50 coins per clip',
+                        style: TextStyle(color: Colors.grey, fontSize: 13),
+                      ),
+                    ],
+                  ),
+                ),
+                if (!_animChecked)
+                  const SizedBox(
+                    width: 20,
+                    height: 20,
+                    child: CircularProgressIndicator(strokeWidth: 2),
+                  )
+                else if (_animReady)
+                  Chip(
+                    label: Text('Ready • $_animSizeLabel'),
+                    backgroundColor: Colors.green.shade50,
+                  )
+                else
+                  FilledButton(
+                    onPressed: _animDownloading ? null : _downloadAnimationPack,
+                    child: Text(
+                      _animDownloading
+                          ? '${(_animProgress * 100).round()}%'
+                          : 'Download • $_animSizeLabel',
+                    ),
+                  ),
+              ],
+            ),
+            if (_animDownloading) ...[
+              const SizedBox(height: 12),
+              LinearProgressIndicator(value: _animProgress),
+              const SizedBox(height: 4),
+              const Text(
+                'Downloading the animation style pack — one time only.',
                 style: TextStyle(color: Colors.grey, fontSize: 12),
               ),
             ],

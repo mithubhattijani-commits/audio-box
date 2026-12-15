@@ -11,6 +11,7 @@ import '../widgets/advertising_banner.dart';
 import '../widgets/help_whatsapp_button.dart';
 import '../widgets/news_ticker.dart';
 import '../widgets/paid_banner_slot.dart';
+import 'animation_clips_screen.dart';
 import 'article_webview_screen.dart';
 import 'audio_trimmer_screen.dart';
 import 'caption_generator_screen.dart';
@@ -68,6 +69,15 @@ class HomeScreen extends StatelessWidget {
         onTap: () => Navigator.of(context).push(
           MaterialPageRoute(
             builder: (_) => ClippingScreen(coins: coins, locale: locale),
+          ),
+        ),
+      ),
+      _Tool(
+        icon: Icons.animation,
+        label: AppStrings.tr('animation_clips', locale),
+        onTap: () => Navigator.of(context).push(
+          MaterialPageRoute(
+            builder: (_) => AnimationClipsScreen(coins: coins, locale: locale),
           ),
         ),
       ),
@@ -407,8 +417,8 @@ class HomeScreen extends StatelessWidget {
                   const SizedBox(height: 16),
                   Text(
                     locale.languageCode == 'ur'
-                        ? 'کیپشنز: ہر فائل/ویڈیو کے لیے 100 کوائنز، دونوں انجنوں پر۔ وائرل کلپس: 100 کوائنز فی ویڈیو۔ پرو اسٹائل/فونٹ/پری سیٹ فی پروجیکٹ ایک بار اضافی 50 کوائنز۔ برن اِن 10 کوائنز فی منٹ اور ترجمہ 25 کوائنز فی منٹ الگ ہیں۔'
-                        : 'Captions: 100 coins per file/video on either engine. Viral Clips: 100 coins per video. Pro style/font/preset +50 once per project. Burn-in 10/min and translation 25/min are separate.',
+                        ? 'کیپشنز: ہر فائل/ویڈیو کے لیے 100 کوائنز، دونوں انجنوں پر۔ وائرل کلپس: 100 کوائنز فی ویڈیو۔ اینیمیشن کلپس: 50 کوائنز فی کلپ۔ پرو اسٹائل/فونٹ/پری سیٹ فی پروجیکٹ ایک بار اضافی 50 کوائنز۔ برن اِن 10 کوائنز فی منٹ اور ترجمہ 25 کوائنز فی منٹ الگ ہیں۔'
+                        : 'Captions: 100 coins per file/video on either engine. Viral Clips: 100 coins per video. Animation Clips: 50 coins per clip. Pro style/font/preset +50 once per project. Burn-in 10/min and translation 25/min are separate.',
                     style: const TextStyle(color: Colors.grey, fontSize: 12),
                     textAlign: TextAlign.center,
                   ),

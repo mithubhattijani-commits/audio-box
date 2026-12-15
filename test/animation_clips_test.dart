@@ -1,0 +1,214 @@
+import 'dart:convert';
+import 'dart:typed_data';
+import 'dart:ui' as ui;
+
+import 'package:audio_box/services/animation_pack.dart';
+import 'package:audio_box/services/animation_renderer.dart';
+import 'package:audio_box/services/animation_templates.dart';
+import 'package:audio_box/services/animation_templates_data.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+
+void main() {
+  group('scene parser', () {
+    test('splits Urdu sentences on ۔ ؟ and newlines', () {
+      final scenes = AnimationSceneParser.parseSentences(
+        'آج ہم ایک حیران کن بات جانیں گے۔ کیا آپ تیار ہیں؟\n'
+        'یہ کہانی ایک چھوٹے سے گاؤں سے شروع ہوتی ہے۔',
+      );
+      expect(scenes.length, 3);
+      expect(scenes.first, contains('حیران کن'));
+    });
+
+    test('empty script gives no scenes; tiny fragments merge', () {
+      expect(AnimationSceneParser.parseSentences('   '), isEmpty);
+      final scenes = AnimationSceneParser.parseSentences(
+        'یہ ایک لمبا جملہ ہے جو سین بنے گا۔ جی۔ اگلا لمبا جملہ بھی یہاں موجود ہے۔',
+      );
+      expect(scenes.length, 2);
+      expect(scenes.first, contains('جی'));
+    });
+
+    test('caps scene count and script length', () {
+      final script = List.generate(
+        30,
+        (i) => 'یہ جملہ نمبر $i ہے اور کافی لمبا ہے۔',
+      ).join(' ');
+      final scenes = AnimationSceneParser.parseSentences(script);
+      expect(scenes.length, lessThanOrEqualTo(AnimationSceneParser.maxScenes));
+    });
+
+    test('timings follow measured audio and stay contiguous', () {
+      final scenes = AnimationSceneParser.timeScenes(
+        ['پہلا جملہ یہاں ہے۔', 'دوسرا جملہ یہاں ہے۔'],
+        [3.5, 0], // second probe failed -> estimate
+      );
+      expect(scenes[0].start, 0);
+      expect(scenes[0].duration, 3.5);
+      expect(scenes[1].start, 3.5);
+      expect(scenes[1].duration, greaterThanOrEqualTo(1.6));
+    });
+  });
+
+  group('pricing / refund', () {
+    test('flat modest 50 coins per clip', () {
+      expect(AnimationPricing.costCoins, 50);
+    });
+
+    test('success spends once, no refund', () async {
+      var spent = 0;
+      var refunded = 0;
+      final charger = AnimationClipCharger(
+        spend: (cost, reason) async {
+          spent += cost;
+          expect(reason, 'animation_clip');
+          return true;
+        },
+        refund: (amount, reason) async => refunded += amount,
+      );
+      final out = await charger.run(() async => 'done');
+      expect(out, 'done');
+      expect(spent, 50);
+      expect(refunded, 0);
+    });
+
+    test('failure refunds in full and rethrows', () async {
+      var refunded = 0;
+      String? refundReason;
+      final charger = AnimationClipCharger(
+        spend: (cost, reason) async => true,
+        refund: (amount, reason) async {
+          refunded += amount;
+          refundReason = reason;
+        },
+      );
+      await expectLater(
+        charger.run(() async => throw Exception('render fail')),
+        throwsException,
+      );
+      expect(refunded, 50);
+      expect(refundReason, 'animation_clip_refund');
+    });
+
+    test('insufficient balance: no work, no refund', () async {
+      var refunded = 0;
+      var worked = false;
+      final charger = AnimationClipCharger(
+        spend: (cost, reason) async => false,
+        refund: (amount, reason) async => refunded += amount,
+      );
+      await expectLater(
+        charger.run(() async {
+          worked = true;
+          return 1;
+        }),
+        throwsStateError,
+      );
+      expect(worked, isFalse);
+      expect(refunded, 0);
+    });
+  });
+
+  group('template pack', () {
+    test('bundled fallback has all 15 styles in picker order', () {
+      final templates = AnimationTemplates.bundled();
+      expect(templates.length, 15);
+      expect(templates.map((t) => t.id).toList(), AnimationTemplates.styleIds);
+      final flat = templates
+          .where((t) => t.family == AnimationFamily.flat2d)
+          .map((t) => t.id);
+      final iso = templates
+          .where((t) => t.family == AnimationFamily.iso3d)
+          .map((t) => t.id);
+      expect(flat, containsAll(['anthropic', 'kurzgesagt', 'stick', 'vox']));
+      expect(iso, containsAll(['minecraft', 'roblox', 'zackd', 'map']));
+      expect(flat.length + iso.length, 15);
+    });
+
+    test('pack version is pinned; wrong version rejected', () {
+      expect(AnimationTemplates.packVersion, 1);
+      final data =
+          jsonDecode(bundledAnimationTemplatesJson) as Map<String, dynamic>;
+      data['version'] = 99;
+      expect(AnimationTemplates.parsePackJson(jsonEncode(data)), isNull);
+      expect(AnimationTemplates.parsePackJson('not json'), isNull);
+      expect(AnimationTemplates.parsePackJson('{"version":1}'), isNull);
+    });
+
+    test('pack download constants point at nigraantv.xyz', () {
+      expect(
+        AnimationPack.packUrl,
+        'https://nigraantv.xyz/apps/animation-templates-v1.json',
+      );
+      expect(AnimationPack.expectedBytes, greaterThan(0));
+      expect(AnimationPack.expectedSha256.length, 64);
+    });
+
+    test('poster bytes decode from pack JSON', () {
+      final data =
+          jsonDecode(bundledAnimationTemplatesJson) as Map<String, dynamic>;
+      final templates = data['templates'] as List;
+      (templates.first as Map)['posterB64'] = base64Encode([1, 2, 3]);
+      final parsed = AnimationTemplates.parsePackJson(jsonEncode(data));
+      expect(parsed!.first.posterBytes, [1, 2, 3]);
+    });
+  });
+
+  group('renderer', () {
+    test('paints every style without throwing (smoke)', () async {
+      for (final t in AnimationTemplates.bundled()) {
+        final recorder = ui.PictureRecorder();
+        final canvas = Canvas(recorder);
+        paintAnimationFrame(
+          canvas,
+          const Size(360, 640),
+          AnimationFrame(
+            template: t,
+            sceneIndex: 1,
+            sceneCount: 3,
+            sceneProgress: 0.5,
+            timeSeconds: 2.5,
+            caption: 'یہ اردو کیپشن ہے جو فریم کے اندر نظر آئے گا۔',
+          ),
+        );
+        final picture = recorder.endRecording();
+        final image = await picture.toImage(360, 640);
+        expect(image.width, 360, reason: t.id);
+        image.dispose();
+        picture.dispose();
+      }
+    });
+
+    test('export frame is 720x1280 RGBA', () async {
+      final rgba = await renderAnimationFrameRgba(
+        AnimationFrame(
+          template: AnimationTemplates.bundled().first,
+          sceneIndex: 0,
+          sceneCount: 1,
+          sceneProgress: 0.5,
+          timeSeconds: 1,
+          caption: 'ٹیسٹ',
+        ),
+      );
+      expect(rgba.length, animationWidth * animationHeight * 4);
+    });
+
+    test('RGBA -> YUV420 plane sizes and known colours', () {
+      // 2x2 all white -> Y=235, U=V=128 (BT.601 limited).
+      final white = Uint8List.fromList([
+        255, 255, 255, 255, 255, 255, 255, 255, //
+        255, 255, 255, 255, 255, 255, 255, 255,
+      ]);
+      final yuv = rgbaToYuv420(white, 2, 2);
+      expect(yuv.y.length, 4);
+      expect(yuv.u.length, 1);
+      expect(yuv.v.length, 1);
+      expect(yuv.y.first, inInclusiveRange(234, 236));
+      expect(yuv.u.first, inInclusiveRange(127, 129));
+      expect(yuv.v.first, inInclusiveRange(127, 129));
+      // Black -> Y=16.
+      final black = Uint8List.fromList(List.filled(16, 0));
+      expect(rgbaToYuv420(black, 2, 2).y.first, 16);
+    });
+  });
+}
