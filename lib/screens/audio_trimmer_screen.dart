@@ -3,6 +3,8 @@ import 'dart:io';
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 
+import '../widgets/tool_dashboard_header.dart';
+
 import '../models/audio_item.dart';
 import '../services/audio_download_service.dart';
 import '../services/audio_edit_service.dart';
@@ -42,11 +44,7 @@ class _PickedAudio {
   final String name;
   final Duration? duration;
 
-  const _PickedAudio({
-    required this.file,
-    required this.name,
-    this.duration,
-  });
+  const _PickedAudio({required this.file, required this.name, this.duration});
 }
 
 class _AudioTrimmerScreenState extends State<AudioTrimmerScreen> {
@@ -121,18 +119,16 @@ class _AudioTrimmerScreenState extends State<AudioTrimmerScreen> {
     const trimCost = AudioEditService.trimCostCoins;
     if (!widget.coins.canAfford(trimCost)) {
       setState(
-        () => _message =
-            'Not enough coins — open the Coins tab to earn more.',
+        () => _message = 'Not enough coins — open the Coins tab to earn more.',
       );
       return;
     }
-    final trimSpent =
-        await widget.coins.spend(trimCost, reason: 'audio_trim');
+    final trimSpent = await widget.coins.spend(trimCost, reason: 'audio_trim');
     if (!trimSpent) {
       if (mounted) {
         setState(
-          () => _message =
-              'Not enough coins — open the Coins tab to earn more.',
+          () =>
+              _message = 'Not enough coins — open the Coins tab to earn more.',
         );
       }
       return;
@@ -205,18 +201,16 @@ class _AudioTrimmerScreenState extends State<AudioTrimmerScreen> {
     const joinCost = AudioEditService.joinCostCoins;
     if (!widget.coins.canAfford(joinCost)) {
       setState(
-        () => _message =
-            'Not enough coins — open the Coins tab to earn more.',
+        () => _message = 'Not enough coins — open the Coins tab to earn more.',
       );
       return;
     }
-    final joinSpent =
-        await widget.coins.spend(joinCost, reason: 'audio_join');
+    final joinSpent = await widget.coins.spend(joinCost, reason: 'audio_join');
     if (!joinSpent) {
       if (mounted) {
         setState(
-          () => _message =
-              'Not enough coins — open the Coins tab to earn more.',
+          () =>
+              _message = 'Not enough coins — open the Coins tab to earn more.',
         );
       }
       return;
@@ -255,10 +249,7 @@ class _AudioTrimmerScreenState extends State<AudioTrimmerScreen> {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            AudioPlayerBar(
-              file: File(item.filePath),
-              title: item.displayTitle,
-            ),
+            AudioPlayerBar(file: File(item.filePath), title: item.displayTitle),
             TextButton.icon(
               onPressed: () =>
                   AudioDownloadService.downloadWithAd(context, item),
@@ -275,8 +266,9 @@ class _AudioTrimmerScreenState extends State<AudioTrimmerScreen> {
   Widget build(BuildContext context) {
     final trimFile = _trimFile;
     final trimDuration = trimFile?.duration;
-    final trimSeconds =
-        trimDuration == null ? 0.0 : trimDuration.inMilliseconds / 1000;
+    final trimSeconds = trimDuration == null
+        ? 0.0
+        : trimDuration.inMilliseconds / 1000;
     return Scaffold(
       appBar: AppBar(title: const Text('Audio Trimmer & Joiner')),
       body: SingleChildScrollView(
@@ -284,6 +276,12 @@ class _AudioTrimmerScreenState extends State<AudioTrimmerScreen> {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
+            const ToolDashboardHeader(
+              icon: Icons.content_cut,
+              title: 'Audio Trimmer',
+              subtitle: 'Audio trim ya join karen, phone par hi.',
+            ),
+            const SizedBox(height: 16),
             const Text(
               'Trim audio or join several clips into one — on your '
               'phone. 10 coins per trim or join. WAV and MP3 only.',
@@ -330,10 +328,7 @@ class _AudioTrimmerScreenState extends State<AudioTrimmerScreen> {
                   ),
                 ),
                 const SizedBox(height: 8),
-                AudioPlayerBar(
-                  file: trimFile.file,
-                  title: trimFile.name,
-                ),
+                AudioPlayerBar(file: trimFile.file, title: trimFile.name),
                 if (trimDuration != null) ...[
                   const SizedBox(height: 12),
                   Row(
@@ -348,16 +343,13 @@ class _AudioTrimmerScreenState extends State<AudioTrimmerScreen> {
                     min: 0,
                     max: trimSeconds,
                     divisions: (trimSeconds * 10).round().clamp(1, 600),
-                    labels: RangeLabels(
-                      _clock(_trimStart),
-                      _clock(_trimEnd),
-                    ),
+                    labels: RangeLabels(_clock(_trimStart), _clock(_trimEnd)),
                     onChanged: _busy
                         ? null
                         : (v) => setState(() {
-                              _trimStart = v.start;
-                              _trimEnd = v.end;
-                            }),
+                            _trimStart = v.start;
+                            _trimEnd = v.end;
+                          }),
                   ),
                   const SizedBox(height: 8),
                   ElevatedButton.icon(
@@ -411,9 +403,9 @@ class _AudioTrimmerScreenState extends State<AudioTrimmerScreen> {
                           onPressed: i == 0
                               ? null
                               : () => setState(() {
-                                    final item = _joinFiles.removeAt(i);
-                                    _joinFiles.insert(i - 1, item);
-                                  }),
+                                  final item = _joinFiles.removeAt(i);
+                                  _joinFiles.insert(i - 1, item);
+                                }),
                         ),
                         IconButton(
                           icon: const Icon(Icons.arrow_downward, size: 20),
@@ -421,16 +413,15 @@ class _AudioTrimmerScreenState extends State<AudioTrimmerScreen> {
                           onPressed: i == _joinFiles.length - 1
                               ? null
                               : () => setState(() {
-                                    final item = _joinFiles.removeAt(i);
-                                    _joinFiles.insert(i + 1, item);
-                                  }),
+                                  final item = _joinFiles.removeAt(i);
+                                  _joinFiles.insert(i + 1, item);
+                                }),
                         ),
                         IconButton(
                           icon: const Icon(Icons.delete, size: 20),
                           tooltip: 'Remove',
-                          onPressed: () => setState(
-                            () => _joinFiles.removeAt(i),
-                          ),
+                          onPressed: () =>
+                              setState(() => _joinFiles.removeAt(i)),
                         ),
                       ],
                     ),
