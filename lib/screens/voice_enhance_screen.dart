@@ -30,6 +30,8 @@ import 'package:file_picker/file_picker.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 
+import '../widgets/tool_dashboard_header.dart';
+
 import '../models/audio_item.dart';
 import '../services/audio_edit_service.dart';
 import '../services/audio_library_service.dart';
@@ -99,8 +101,7 @@ class _VoiceEnhanceScreenState extends State<VoiceEnhanceScreen> {
     if (picked == null || _busy) return;
     if (!widget.coins.canAfford(voiceEnhanceCostCoins)) {
       setState(
-        () => _message =
-            'Not enough coins — open the Coins tab to earn more.',
+        () => _message = 'Not enough coins — open the Coins tab to earn more.',
       );
       return;
     }
@@ -111,8 +112,8 @@ class _VoiceEnhanceScreenState extends State<VoiceEnhanceScreen> {
     if (!spent) {
       if (mounted) {
         setState(
-          () => _message =
-              'Not enough coins — open the Coins tab to earn more.',
+          () =>
+              _message = 'Not enough coins — open the Coins tab to earn more.',
         );
       }
       return;
@@ -124,8 +125,9 @@ class _VoiceEnhanceScreenState extends State<VoiceEnhanceScreen> {
       _progress = 0;
       _phase = 'Preparing…';
     });
-    final Directory tmp =
-        await Directory.systemTemp.createTemp('voice_enhance_');
+    final Directory tmp = await Directory.systemTemp.createTemp(
+      'voice_enhance_',
+    );
     try {
       // 1. Model pack (first use only — free, download-once).
       setState(() => _phase = 'Downloading AI model (first use only)…');
@@ -234,10 +236,12 @@ class _VoiceEnhanceScreenState extends State<VoiceEnhanceScreen> {
 
   static Future<void> _runFfmpeg(List<String> args) async {
     final Completer<FFmpegSession> completer = Completer<FFmpegSession>();
-    final FFmpegSession session =
-        await FFmpegKit.executeWithArgumentsAsync(args, (FFmpegSession s) {
-      if (!completer.isCompleted) completer.complete(s);
-    });
+    final FFmpegSession session = await FFmpegKit.executeWithArgumentsAsync(
+      args,
+      (FFmpegSession s) {
+        if (!completer.isCompleted) completer.complete(s);
+      },
+    );
     final FFmpegSession done = await completer.future.timeout(
       const Duration(minutes: 5),
       onTimeout: () {
@@ -260,6 +264,12 @@ class _VoiceEnhanceScreenState extends State<VoiceEnhanceScreen> {
       body: ListView(
         padding: const EdgeInsets.all(16),
         children: <Widget>[
+          const ToolDashboardHeader(
+            icon: Icons.graphic_eq,
+            title: 'Voice Enhance',
+            subtitle: 'AI se background noise khatam, awaz saaf.',
+          ),
+          const SizedBox(height: 16),
           const Text(
             'Remove background noise from your voice with AI '
             '(DeepFilterNet 3, on-device). Pick a WAV or MP3 file — '
@@ -283,9 +293,7 @@ class _VoiceEnhanceScreenState extends State<VoiceEnhanceScreen> {
           FilledButton.icon(
             onPressed: (_pickedFile == null || _busy) ? null : _enhance,
             icon: const Icon(Icons.auto_fix_high),
-            label: const Text(
-              'Enhance Voice ($voiceEnhanceCostCoins coins)',
-            ),
+            label: const Text('Enhance Voice ($voiceEnhanceCostCoins coins)'),
           ),
           if (_busy) ...<Widget>[
             const SizedBox(height: 16),
