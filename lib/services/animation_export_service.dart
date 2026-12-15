@@ -30,6 +30,7 @@ import 'animation_renderer.dart';
 import 'animation_templates.dart';
 import 'caption_service.dart' show InsufficientCoinsException;
 import 'coins_service.dart';
+import 'gallery_saver.dart';
 import 'tts_service.dart';
 
 class AnimationExportResult {
@@ -119,11 +120,7 @@ class AnimationExportService {
       for (var i = 0; i < sentences.length; i++) {
         onStatus?.call('Awaz ban rahi hai (${i + 1}/${sentences.length})…');
         onProgress?.call(0.05 + 0.30 * (i / sentences.length));
-        final gen = await tts.generateChunkWithFallback(
-          sentences[i],
-          voice,
-          lang: 'ur',
-        );
+        final gen = await _voiceWithFallback(tts, sentences[i], voice);
         final f = File('${work.path}/voice_$i.${gen.ext}');
         await f.writeAsBytes(gen.bytes);
         audioFiles.add(f);
@@ -165,6 +162,9 @@ class AnimationExportService {
         '${downloads.path}/magicbox_animation_${template.id}_$stamp.mp4',
       );
       await _mux(silent, voiceTrack, out);
+      // Gallery mein lazmi show ho (v1.0.24) — app folder gallery
+      // scan nahi karta, MediaStore copy zaroori hai.
+      await GallerySaver.saveVideo(out);
       onProgress?.call(1.0);
       return AnimationExportResult(
         file: out,
@@ -175,6 +175,39 @@ class AnimationExportService {
       try {
         await work.delete(recursive: true);
       } catch (_) {}
+    }
+  }
+
+  /// Voice with automatic fallback (v1.0.24): if the selected
+  /// voice fails — e.g. Kokoro on-device model error
+  /// (Shape(19) /encoder/bert/Shape_1 on the user's phone) — the
+  /// same sentence is retried with the same-gender Edge Urdu
+  /// voice (Asad/Uzma) so the clip still gets made. Only when
+  /// BOTH fail does it throw, with a friendly message (never a
+  /// technical error for the user).
+  static Future<GeneratedAudio> _voiceWithFallback(
+    TtsService tts,
+    String text,
+    TtsVoice voice,
+  ) async {
+    try {
+      return await tts.generateChunkWithFallback(text, voice, lang: 'ur');
+    } catch (_) {
+      if (voice.engine == TtsEngine.edge) {
+        throw Exception(
+          'Awaz nahi ban saki — internet check karke dobara try karen.',
+        );
+      }
+      final edgeVoice = voice.gender == 'Male'
+          ? TtsVoice.byId('asad')
+          : TtsVoice.byId('uzma');
+      try {
+        return await tts.generateChunkWithFallback(text, edgeVoice, lang: 'ur');
+      } catch (_) {
+        throw Exception(
+          'Awaz nahi ban saki — internet check karke dobara try karen.',
+        );
+      }
     }
   }
 

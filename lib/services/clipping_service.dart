@@ -12,6 +12,7 @@ import 'package:path_provider/path_provider.dart';
 
 import 'caption_service.dart';
 import 'coins_service.dart';
+import 'gallery_saver.dart';
 import 'remote_config_service.dart';
 
 /// One viral moment picked from the transcript.
@@ -618,6 +619,9 @@ class ClippingService {
     if (!await out.exists() || await out.length() == 0) {
       throw Exception('Clip render produced no file — please try again.');
     }
+    // Gallery mein lazmi show ho (v1.0.24): app-specific folder
+    // gallery scan nahi karta, MediaStore copy zaroori hai.
+    await GallerySaver.saveVideo(out);
     return out;
   }
 }

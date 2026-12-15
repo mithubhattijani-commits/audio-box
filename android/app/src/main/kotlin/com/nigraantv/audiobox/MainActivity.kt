@@ -1,6 +1,13 @@
 package com.nigraantv.audiobox
 
 import android.content.ComponentName
+import android.content.ContentValues
+import android.media.MediaScannerConnection
+import android.net.Uri
+import android.os.Build
+import android.os.Environment
+import android.provider.MediaStore
+import java.io.File
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Bundle
@@ -107,12 +114,80 @@ class MainActivity : FlutterActivity() {
                 else -> result.notImplemented()
             }
         }
+        // Gallery save (v1.0.24): copy a rendered clip into the
+        // public Movies/MagicBox collection so it shows in the
+        // gallery (app-specific folders are never scanned).
+        MethodChannel(
+            flutterEngine.dartExecutor.binaryMessenger,
+            "audio_box/gallery",
+        ).setMethodCallHandler { call, result ->
+            if (call.method == "saveVideo") {
+                val path = call.argument<String>("path")
+                result.success(path != null && saveVideoToGallery(path))
+            } else {
+                result.notImplemented()
+            }
+        }
         // Animation Clips encoder (v1.0.23): hardware AVC +
         // MediaMuxer, frames streamed from Dart as YUV420.
         MethodChannel(
             flutterEngine.dartExecutor.binaryMessenger,
             "audio_box/animation_encoder",
         ).setMethodCallHandler(AnimationEncoder())
+    }
+
+    /// Copy [path] into Movies/MagicBox via MediaStore
+    /// (Android 10+: no permission; older: public Movies folder
+    /// + media scan). Never throws.
+    private fun saveVideoToGallery(path: String): Boolean {
+        return try {
+            val src = File(path)
+            if (!src.exists() || src.length() == 0L) return false
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                val values = ContentValues().apply {
+                    put(MediaStore.Video.Media.DISPLAY_NAME, src.name)
+                    put(MediaStore.Video.Media.MIME_TYPE, "video/mp4")
+                    put(
+                        MediaStore.Video.Media.RELATIVE_PATH,
+                        Environment.DIRECTORY_MOVIES + "/MagicBox",
+                    )
+                    put(MediaStore.Video.Media.IS_PENDING, 1)
+                }
+                val uri: Uri = contentResolver.insert(
+                    MediaStore.Video.Media.EXTERNAL_CONTENT_URI,
+                    values,
+                ) ?: return false
+                contentResolver.openOutputStream(uri)?.use { out ->
+                    src.inputStream().use { it.copyTo(out) }
+                } ?: return false
+                values.clear()
+                values.put(MediaStore.Video.Media.IS_PENDING, 0)
+                contentResolver.update(uri, values, null, null)
+                true
+            } else {
+                @Suppress("DEPRECATION")
+                val dir = File(
+                    Environment.getExternalStoragePublicDirectory(
+                        Environment.DIRECTORY_MOVIES,
+                    ),
+                    "MagicBox",
+                )
+                if (!dir.exists()) dir.mkdirs()
+                val dest = File(dir, src.name)
+                src.inputStream().use { input ->
+                    dest.outputStream().use { input.copyTo(it) }
+                }
+                MediaScannerConnection.scanFile(
+                    this,
+                    arrayOf(dest.absolutePath),
+                    arrayOf("video/mp4"),
+                    null,
+                )
+                true
+            }
+        } catch (_: Exception) {
+            false
+        }
     }
 
     /// Launcher icon switch (v1.0.13). "classic" = the red-speaker

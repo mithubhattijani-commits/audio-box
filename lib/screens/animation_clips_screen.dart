@@ -12,6 +12,7 @@ import '../services/animation_renderer.dart';
 import '../services/animation_templates.dart';
 import '../services/caption_service.dart' show InsufficientCoinsException;
 import '../services/coins_service.dart';
+import '../services/gallery_saver.dart';
 
 /// Animation Clips (v1.0.23): Urdu script → animated vertical
 /// clip in one of 15 styles (flat 2D + fake-3D/isometric),
@@ -117,7 +118,7 @@ class _AnimationClipsScreenState extends State<AnimationClipsScreen>
         _result = r.file;
         _status =
             'Clip tayyar hai (${r.durationSeconds.round()} seconds, '
-            '${r.sceneCount} scenes) — Download folder mein save ho gayi.';
+            '${r.sceneCount} scenes) — gallery mein save ho gayi.';
       });
     } on InsufficientCoinsException {
       if (mounted) {
@@ -125,16 +126,30 @@ class _AnimationClipsScreenState extends State<AnimationClipsScreen>
           () => _status = 'Not enough coins — open the Coins tab and watch ads to earn more.',
         );
       }
-    } catch (e) {
+    } catch (_) {
+      // Technical error user ko kabhi nahi dikhana (v1.0.24).
       if (mounted) {
         setState(
           () => _status =
-              'Failed: $e\nAap ke ${AnimationPricing.costCoins} coins wapas kar diye gaye.',
+              'Clip nahi ban saki — internet check karke dobara try karen.\n'
+              'Aap ke ${AnimationPricing.costCoins} coins wapas kar diye gaye.',
         );
       }
     } finally {
       if (mounted) setState(() => _busy = false);
     }
+  }
+
+  Future<void> _downloadToGallery() async {
+    final file = _result;
+    if (file == null) return;
+    final ok = await GallerySaver.saveVideo(file);
+    if (!mounted) return;
+    setState(
+      () => _status = ok
+          ? 'Clip gallery mein download ho gayi hai.'
+          : 'Gallery mein save nahi ho saki — Share / Save se save kar len.',
+    );
   }
 
   Future<void> _share() async {
@@ -155,9 +170,49 @@ class _AnimationClipsScreenState extends State<AnimationClipsScreen>
       body: ListView(
         padding: const EdgeInsets.all(16),
         children: [
-          const Text(
-            'Script likhen, style chunen — Urdu awaz aur captions '
-            'ke saath animated vertical clip ban jayegi.',
+          Container(
+            padding: const EdgeInsets.all(18),
+            decoration: BoxDecoration(
+              gradient: const LinearGradient(
+                colors: [Color(0xFFD50000), Color(0xFF7B0000)],
+                begin: Alignment.topLeft,
+                end: Alignment.bottomRight,
+              ),
+              borderRadius: BorderRadius.circular(20),
+              boxShadow: const [
+                BoxShadow(
+                  color: Colors.black26,
+                  blurRadius: 14,
+                  offset: Offset(0, 6),
+                ),
+              ],
+            ),
+            child: const Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  children: [
+                    Icon(Icons.animation, color: Colors.white, size: 30),
+                    SizedBox(width: 10),
+                    Text(
+                      'Animation Clips',
+                      style: TextStyle(
+                        color: Colors.white,
+                        fontSize: 22,
+                        fontWeight: FontWeight.bold,
+                      ),
+                    ),
+                  ],
+                ),
+                SizedBox(height: 8),
+                Text(
+                  'Script likhen, style chunen — Urdu awaz aur '
+                  'captions ke saath animated vertical clip ban '
+                  'jayegi, gallery download ke saath.',
+                  style: TextStyle(color: Colors.white70, height: 1.35),
+                ),
+              ],
+            ),
           ),
           const SizedBox(height: 12),
           TextField(
@@ -322,11 +377,38 @@ class _AnimationClipsScreenState extends State<AnimationClipsScreen>
           ),
           if (_busy) ...[
             const SizedBox(height: 16),
-            LinearProgressIndicator(value: _progress == 0 ? null : _progress),
+            Text(
+              'Clip ban raha hai — '
+              '${(_progress.clamp(0.0, 1.0) * 100).round()}%',
+              style: const TextStyle(fontWeight: FontWeight.bold),
+            ),
+            const SizedBox(height: 6),
+            ClipRRect(
+              borderRadius: BorderRadius.circular(8),
+              child: LinearProgressIndicator(
+                minHeight: 10,
+                value: _progress == 0 ? null : _progress.clamp(0.0, 1.0),
+              ),
+            ),
           ],
           if (_status.isNotEmpty) ...[
             const SizedBox(height: 16),
-            Text(_status),
+            AnimatedContainer(
+              duration: const Duration(milliseconds: 350),
+              curve: Curves.easeOut,
+              padding: const EdgeInsets.all(14),
+              decoration: BoxDecoration(
+                color: Theme.of(context).colorScheme.surfaceContainerHighest,
+                borderRadius: BorderRadius.circular(14),
+              ),
+              child: Row(
+                children: [
+                  const Icon(Icons.info_outline),
+                  const SizedBox(width: 10),
+                  Expanded(child: Text(_status)),
+                ],
+              ),
+            ),
           ],
           if (_result != null) ...[
             const SizedBox(height: 16),
@@ -334,9 +416,17 @@ class _AnimationClipsScreenState extends State<AnimationClipsScreen>
               children: [
                 Expanded(
                   child: FilledButton.icon(
+                    onPressed: _downloadToGallery,
+                    icon: const Icon(Icons.download),
+                    label: const Text('Gallery mein download'),
+                  ),
+                ),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: OutlinedButton.icon(
                     onPressed: _share,
                     icon: const Icon(Icons.share),
-                    label: const Text('Share / Save'),
+                    label: const Text('Share'),
                   ),
                 ),
               ],

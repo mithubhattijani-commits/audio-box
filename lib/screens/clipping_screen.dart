@@ -3,11 +3,13 @@ import 'dart:io';
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:share_plus/share_plus.dart';
+import 'package:video_player/video_player.dart';
 
 import '../l10n/strings.dart';
 import '../services/caption_service.dart';
 import '../services/clipping_service.dart';
 import '../services/coins_service.dart';
+import '../services/gallery_saver.dart';
 import '../services/video_export_service.dart';
 
 /// Clipping Tool (15 Dec 2026): long video -> viral vertical
@@ -97,7 +99,11 @@ class _ClippingScreenState extends State<ClippingScreen> {
       await _setVideo(file, url.split('/').last.split('?').first);
       if (mounted) setState(() => _status = '');
     } catch (e) {
-      if (mounted) setState(() => _status = 'Download failed: $e');
+      if (mounted) {
+        setState(
+          () => _status = 'Video download nahi ho saki — link check karen.',
+        );
+      }
     } finally {
       if (mounted) setState(() => _busy = false);
     }
@@ -152,7 +158,12 @@ class _ClippingScreenState extends State<ClippingScreen> {
         );
       }
     } catch (e) {
-      if (mounted) setState(() => _status = 'Failed: $e');
+      if (mounted) {
+        setState(
+          () => _status =
+              'Clips nahi mil sakin — internet check karke dobara try karen.',
+        );
+      }
     } finally {
       if (mounted) setState(() => _busy = false);
     }
@@ -184,11 +195,15 @@ class _ClippingScreenState extends State<ClippingScreen> {
       if (!mounted) return;
       setState(() {
         _rendered[index] = out;
-        _status = 'Clip ${index + 1} saved. Tap share to send it.';
+        _status =
+            'Clip ${index + 1} gallery mein save ho gayi. '
+            'Box par tap karke play karke check karen.';
       });
     } catch (e) {
       if (!mounted) return;
-      setState(() => _status = 'Render failed: $e');
+      setState(
+        () => _status = 'Clip nahi ban saki — dobara Render karen.',
+      );
     } finally {
       if (mounted) {
         setState(() {
@@ -199,11 +214,35 @@ class _ClippingScreenState extends State<ClippingScreen> {
     }
   }
 
+  Future<void> _download(int index) async {
+    final file = _rendered[index];
+    if (file == null) return;
+    final ok = await GallerySaver.saveVideo(file);
+    if (!mounted) return;
+    setState(
+      () => _status = ok
+          ? 'Clip ${index + 1} gallery mein download ho gayi hai.'
+          : 'Gallery mein save nahi ho saki — Share se save kar len.',
+    );
+  }
+
   Future<void> _share(int index) async {
     final file = _rendered[index];
     if (file == null) return;
     await SharePlus.instance.share(
       ShareParams(files: [XFile(file.path)], text: _clips[index].title),
+    );
+  }
+
+  /// Rendered clip play karke check karna (v1.0.24): box tap ->
+  /// full-screen player, tap play/pause, close par dispose.
+  Future<void> _play(int index) async {
+    final file = _rendered[index];
+    if (file == null) return;
+    await Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (_) => _ClipPlayerPage(file: file, title: _clips[index].title),
+      ),
     );
   }
 
@@ -219,9 +258,49 @@ class _ClippingScreenState extends State<ClippingScreen> {
       body: ListView(
         padding: const EdgeInsets.all(16),
         children: [
-          const Text(
-            'Long video do, AI viral hisse chun kar vertical clips '
-            'bana dega — pop-up yellow/black captions ke saath.',
+          Container(
+            padding: const EdgeInsets.all(18),
+            decoration: BoxDecoration(
+              gradient: const LinearGradient(
+                colors: [Color(0xFFD50000), Color(0xFF7B0000)],
+                begin: Alignment.topLeft,
+                end: Alignment.bottomRight,
+              ),
+              borderRadius: BorderRadius.circular(20),
+              boxShadow: const [
+                BoxShadow(
+                  color: Colors.black26,
+                  blurRadius: 14,
+                  offset: Offset(0, 6),
+                ),
+              ],
+            ),
+            child: const Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  children: [
+                    Icon(Icons.content_cut, color: Colors.white, size: 30),
+                    SizedBox(width: 10),
+                    Text(
+                      'Viral Clips (AI)',
+                      style: TextStyle(
+                        color: Colors.white,
+                        fontSize: 22,
+                        fontWeight: FontWeight.bold,
+                      ),
+                    ),
+                  ],
+                ),
+                SizedBox(height: 8),
+                Text(
+                  'Long video do, AI viral hisse chun kar vertical '
+                  'clips bana dega — pop-up captions, play preview '
+                  'aur gallery download ke saath.',
+                  style: TextStyle(color: Colors.white70, height: 1.35),
+                ),
+              ],
+            ),
           ),
           const SizedBox(height: 12),
           Container(
@@ -317,62 +396,204 @@ class _ClippingScreenState extends State<ClippingScreen> {
             const SizedBox(height: 16),
             Text(_status),
           ],
+          if (_rendering && _renderProgress.isNotEmpty) ...[
+            const SizedBox(height: 12),
+            for (final e in _renderProgress.entries) ...[
+              Text(
+                'Clip ${e.key + 1} ban raha hai — '
+                '${(e.value.clamp(0.0, 1.0) * 100).round()}%',
+                style: const TextStyle(fontWeight: FontWeight.bold),
+              ),
+              const SizedBox(height: 4),
+              ClipRRect(
+                borderRadius: BorderRadius.circular(8),
+                child: LinearProgressIndicator(
+                  minHeight: 10,
+                  value: e.value == 0 ? null : e.value.clamp(0.0, 1.0),
+                ),
+              ),
+              const SizedBox(height: 8),
+            ],
+          ],
           if (_clips.isNotEmpty) ...[
             const SizedBox(height: 16),
             FilledButton.icon(
               onPressed: (_busy || _rendering)
                   ? null
                   : () async {
-                      for (var i = 0; i < _clips.length; i++) {
-                        if (!_rendered.containsKey(i)) await _render(i);
-                      }
-                    },
-              icon: const Icon(Icons.playlist_add_check),
-              label: Text('Render all ${_clips.length} clips'),
-            ),
-          ],
-          const SizedBox(height: 16),
-          for (var i = 0; i < _clips.length; i++)
+                      for (var i = 0; i < _clips.length; i++)
             Card(
-              child: ListTile(
-                leading: CircleAvatar(child: Text('${_clips[i].score}')),
-                title: Text(
-                  _clips[i].title,
-                  maxLines: 2,
-                  overflow: TextOverflow.ellipsis,
-                ),
-                subtitle: Text(
-                  '${CaptionService.formatClock(_clips[i].start)} – '
-                  '${CaptionService.formatClock(_clips[i].end)}'
-                  '${_clips[i].hook.isNotEmpty ? '\n${_clips[i].hook}' : ''}'
-                  '${_aiPicked && _clips[i].reason.isNotEmpty ? '\n${_clips[i].reason}' : ''}',
-                  maxLines: 4,
-                  overflow: TextOverflow.ellipsis,
-                ),
-                trailing: _rendered.containsKey(i)
-                    ? IconButton(
-                        icon: const Icon(Icons.share),
-                        onPressed: () => _share(i),
-                      )
-                    : _renderProgress.containsKey(i)
-                    ? SizedBox(
-                        width: 36,
-                        height: 36,
-                        child: CircularProgressIndicator(
-                          value: _renderProgress[i] == 0
-                              ? null
-                              : _renderProgress[i],
-                        ),
-                      )
-                    : FilledButton(
-                        onPressed: (_busy || _rendering)
-                            ? null
-                            : () => _render(i),
-                        child: const Text('Render'),
-                      ),
+              elevation: 4,
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(18),
               ),
-            ),
+              margin: const EdgeInsets.only(bottom: 12),
+              child: InkWell(
+                onTap: _rendered.containsKey(i) ? () => _play(i) : null,
+                borderRadius: BorderRadius.circular(12),
+                child: Padding(
+                  padding: const EdgeInsets.all(12),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Row(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          CircleAvatar(child: Text('${_clips[i].score}')),
+                          const SizedBox(width: 12),
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  _clips[i].title,
+                                  maxLines: 2,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: const TextStyle(
+                                    fontWeight: FontWeight.bold,
+                                  ),
+                                ),
+                                Text(
+                                  '${CaptionService.formatClock(_clips[i].start)} – '
+                                  '${CaptionService.formatClock(_clips[i].end)}'
+                                  '${_clips[i].hook.isNotEmpty ? '\n${_clips[i].hook}' : ''}'
+                                  '${_aiPicked && _clips[i].reason.isNotEmpty ? '\n${_clips[i].reason}' : ''}',
+                                  maxLines: 4,
+                                  overflow: TextOverflow.ellipsis,
+                                ),
+                              ],
+                            ),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 10),
+                      if (_renderProgress.containsKey(i))
+                        Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            LinearProgressIndicator(
+                              value: _renderProgress[i] == 0
+                                  ? null
+                                  : _renderProgress[i]!.clamp(0.0, 1.0),
+                            ),
+                            const SizedBox(height: 4),
+                            Text(
+                              'Ban raha hai — '
+                              '${(_renderProgress[i]!.clamp(0.0, 1.0) * 100).round()}%',
+                            ),
+                          ],
+                        )
+                      else if (_rendered.containsKey(i))
+                        Row(
+                          children: [
+                            Expanded(
+                              child: FilledButton.icon(
+                                onPressed: () => _play(i),
+                                icon: const Icon(Icons.play_arrow),
+                                label: const Text('Play karke dekhen'),
+                              ),
+                            ),
+                            const SizedBox(width: 8),
+                            IconButton.filledTonal(
+                              onPressed: () => _download(i),
+                              icon: const Icon(Icons.download),
+                              tooltip: 'Gallery mein download',
+                            ),
+                            IconButton.filledTonal(
+                              onPressed: () => _share(i),
+                              icon: const Icon(Icons.share),
+                              tooltip: 'Share',
+                            ),
+                          ],
+                        )
+                      else
+                        SizedBox(
+                          width: double.infinity,
+                          child: FilledButton(
+                            onPressed: (_busy || _rendering)
+                                ? null
+                                : () => _render(i),
+                            child: const Text('Render'),
+                          ),
+                        ),
+                    ],
+                  ),
+                ),
+              ),
+            )
         ],
+      ),
+    );
+  }
+}
+
+/// Full-screen clip preview player (v1.0.24).
+class _ClipPlayerPage extends StatefulWidget {
+  final File file;
+  final String title;
+  const _ClipPlayerPage({required this.file, required this.title});
+
+  @override
+  State<_ClipPlayerPage> createState() => _ClipPlayerPageState();
+}
+
+class _ClipPlayerPageState extends State<_ClipPlayerPage> {
+  VideoPlayerController? _controller;
+  bool _ready = false;
+
+  @override
+  void initState() {
+    super.initState();
+    final c = VideoPlayerController.file(widget.file);
+    _controller = c;
+    c.initialize().then((_) {
+      if (!mounted) return;
+      setState(() => _ready = true);
+      c.setLooping(true);
+      c.play();
+    });
+  }
+
+  @override
+  void dispose() {
+    _controller?.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final c = _controller;
+    return Scaffold(
+      appBar: AppBar(title: Text(widget.title, maxLines: 1)),
+      body: Center(
+        child: !_ready || c == null
+            ? const CircularProgressIndicator()
+            : GestureDetector(
+                onTap: () => setState(
+                  () => c.value.isPlaying ? c.pause() : c.play(),
+                ),
+                child: AspectRatio(
+                  aspectRatio: c.value.aspectRatio == 0
+                      ? 9 / 16
+                      : c.value.aspectRatio,
+                  child: Stack(
+                    alignment: Alignment.center,
+                    children: [
+                      VideoPlayer(c),
+                      ValueListenableBuilder<VideoPlayerValue>(
+                        valueListenable: c,
+                        builder: (_, v, _) => v.isPlaying
+                            ? const SizedBox.shrink()
+                            : const Icon(
+                                Icons.play_circle_fill,
+                                size: 72,
+                                color: Colors.white70,
+                              ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
       ),
     );
   }
