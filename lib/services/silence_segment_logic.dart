@@ -2,6 +2,7 @@
 /// output and turn silences into the list of segments to keep.
 ///
 /// No Flutter / ffmpeg_kit imports — fully unit-testable.
+library;
 import 'silence_cut_models.dart';
 
 final _silenceStartRe = RegExp(r'silence_start:\s*([0-9]+(?:\.[0-9]+)?)');

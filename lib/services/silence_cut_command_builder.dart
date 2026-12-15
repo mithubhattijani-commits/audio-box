@@ -3,6 +3,7 @@
 /// Arguments are returned as `List<String>` for
 /// `FFmpegKit.executeWithArgumentsAsync(...)` — no shell quoting issues
 /// with spaces/Urdu file names. [argsToDebugString] is only for logs.
+library;
 import 'silence_cut_models.dart';
 
 String _sec(double v) => v.toStringAsFixed(3);

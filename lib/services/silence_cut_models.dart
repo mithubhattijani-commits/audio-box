@@ -3,6 +3,7 @@
 /// Pure Dart. No Flutter, no ffmpeg_kit import here, so this file and the
 /// segment logic stay unit-testable with plain `dart test/...` / `dart run`.
 /// Login is already mandatory in the app; this feature adds no login logic.
+library;
 
 /// User-adjustable detection settings.
 ///
