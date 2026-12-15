@@ -2,6 +2,8 @@ import 'dart:convert';
 
 import 'package:flutter/material.dart';
 
+import '../widgets/tool_dashboard_header.dart';
+
 import '../l10n/strings.dart';
 import '../services/ads_service.dart';
 import '../services/audio_download_service.dart';
@@ -57,9 +59,7 @@ class _SpeechWriterScreenState extends State<SpeechWriterScreen> {
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
-          content: Text(
-            'Not enough coins — open the Coins tab to earn more.',
-          ),
+          content: Text('Not enough coins — open the Coins tab to earn more.'),
         ),
       );
       return;
@@ -140,6 +140,12 @@ class _SpeechWriterScreenState extends State<SpeechWriterScreen> {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
+            const ToolDashboardHeader(
+              icon: Icons.edit_note,
+              title: 'Speech Writer',
+              subtitle: 'Topic dein, taqreer tayyar.',
+            ),
+            const SizedBox(height: 16),
             TextField(
               controller: _topicController,
               decoration: InputDecoration(
@@ -207,9 +213,7 @@ class _SpeechWriterScreenState extends State<SpeechWriterScreen> {
               OutlinedButton.icon(
                 onPressed: _downloadSpeech,
                 icon: const Icon(Icons.download),
-                label: Text(
-                  '${AppStrings.tr('download', locale)} .txt (1 ad)',
-                ),
+                label: Text('${AppStrings.tr('download', locale)} .txt (1 ad)'),
               ),
             ],
             const SizedBox(height: 8),
