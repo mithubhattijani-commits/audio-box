@@ -17,6 +17,10 @@ class AppStrings {
       'en': 'AI Caption Generator',
       'ur': 'اے آئی کیپشن جنریٹر',
     },
+    'clipping_tool': {
+      'en': 'Viral Clips (AI)',
+      'ur': 'وائرل کلپس (اے آئی)',
+    },
     'caption_translation': {'en': 'Caption Translation', 'ur': 'کیپشن ترجمہ'},
     'audio_trimmer': {
       'en': 'Audio Trimmer + Joiner',

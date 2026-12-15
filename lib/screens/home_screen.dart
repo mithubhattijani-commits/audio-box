@@ -15,6 +15,7 @@ import 'article_webview_screen.dart';
 import 'audio_trimmer_screen.dart';
 import 'caption_generator_screen.dart';
 import 'caption_translator_screen.dart';
+import 'clipping_screen.dart';
 import 'converter_screen.dart';
 import 'speech_writer_screen.dart';
 import 'video_caption_maker_screen.dart';
@@ -59,8 +60,17 @@ class HomeScreen extends StatelessWidget {
   Widget build(BuildContext context) {
     final locale = appLocale.value;
     // The two hero tools are rendered separately below. These are the
-    // remaining eight tools, in their existing order and card style.
+    // remaining tools, in their existing order and card style.
     final tools = <_Tool>[
+      _Tool(
+        icon: Icons.movie_filter,
+        label: AppStrings.tr('clipping_tool', locale),
+        onTap: () => Navigator.of(context).push(
+          MaterialPageRoute(
+            builder: (_) => ClippingScreen(coins: coins),
+          ),
+        ),
+      ),
       _Tool(
         icon: Icons.edit_note,
         label: AppStrings.tr('speech_writer', locale),
