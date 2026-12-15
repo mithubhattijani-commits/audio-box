@@ -110,9 +110,9 @@ void main() {
   });
 
   group('template pack', () {
-    test('bundled fallback has all 15 styles in picker order', () {
+    test('bundled fallback has all 20 styles in picker order', () {
       final templates = AnimationTemplates.bundled();
-      expect(templates.length, 15);
+      expect(templates.length, 20);
       expect(templates.map((t) => t.id).toList(), AnimationTemplates.styleIds);
       final flat = templates
           .where((t) => t.family == AnimationFamily.flat2d)
@@ -122,23 +122,23 @@ void main() {
           .map((t) => t.id);
       expect(flat, containsAll(['anthropic', 'kurzgesagt', 'stick', 'vox']));
       expect(iso, containsAll(['minecraft', 'roblox', 'zackd', 'map']));
-      expect(flat.length + iso.length, 15);
+      expect(flat.length + iso.length, 20);
     });
 
     test('pack version is pinned; wrong version rejected', () {
-      expect(AnimationTemplates.packVersion, 1);
+      expect(AnimationTemplates.packVersion, 2);
       final data =
           jsonDecode(bundledAnimationTemplatesJson) as Map<String, dynamic>;
       data['version'] = 99;
       expect(AnimationTemplates.parsePackJson(jsonEncode(data)), isNull);
       expect(AnimationTemplates.parsePackJson('not json'), isNull);
-      expect(AnimationTemplates.parsePackJson('{"version":1}'), isNull);
+      expect(AnimationTemplates.parsePackJson('{"version":2}'), isNull);
     });
 
     test('pack download constants point at nigraantv.xyz', () {
       expect(
         AnimationPack.packUrl,
-        'https://nigraantv.xyz/apps/animation-templates-v1.json',
+        'https://nigraantv.xyz/apps/animation-templates-v2.json',
       );
       expect(AnimationPack.expectedBytes, greaterThan(0));
       expect(AnimationPack.expectedSha256.length, 64);

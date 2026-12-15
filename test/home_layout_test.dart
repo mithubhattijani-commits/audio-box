@@ -66,6 +66,9 @@ void main() {
       // Every remaining button is below the hero row and none of
       // the banner/hero/button rectangles overlap each other.
       const remainingLabels = [
+        'Viral Clips (AI)',
+        'Animation Clips',
+        'Silence-Cut',
         'Speech Writer',
         'MP3 Converter',
         'AI Caption Generator',
