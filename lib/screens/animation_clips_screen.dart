@@ -15,7 +15,7 @@ import '../services/coins_service.dart';
 import '../services/gallery_saver.dart';
 
 /// Animation Clips (v1.0.23): Urdu script → animated vertical
-/// clip in one of 15 styles (flat 2D + fake-3D/isometric),
+/// clip in one of 20 styles (flat 2D + fake-3D/isometric),
 /// rendered on the phone. 50 coins per clip, refunded on
 /// failure. Login is already gated by the app shell.
 class AnimationClipsScreen extends StatefulWidget {
@@ -228,7 +228,7 @@ class _AnimationClipsScreenState extends State<AnimationClipsScreen>
           ),
           const SizedBox(height: 8),
           const Text(
-            'Style chunen (15 styles)',
+            'Style chunen (20 styles)',
             style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16),
           ),
           const SizedBox(height: 8),
