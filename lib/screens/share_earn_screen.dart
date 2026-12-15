@@ -1,6 +1,9 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+
+import '../widgets/tool_dashboard_header.dart';
+
 import 'package:flutter/services.dart';
 import 'package:share_plus/share_plus.dart';
 
@@ -50,17 +53,14 @@ class _ShareEarnScreenState extends State<ShareEarnScreen> {
   Future<void> _copy(String text, String label) async {
     await Clipboard.setData(ClipboardData(text: text));
     if (!mounted) return;
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(content: Text('$label copied.')),
-    );
+    ScaffoldMessenger.of(context)
+        .showSnackBar(SnackBar(content: Text('$label copied.')));
   }
 
   Future<void> _share() async {
     await _ref.ensureMyCode();
     if (!mounted) return;
-    await SharePlus.instance.share(
-      ShareParams(text: _ref.shareText),
-    );
+    await SharePlus.instance.share(ShareParams(text: _ref.shareText));
   }
 
   Future<void> _checkRewards() async {
@@ -76,7 +76,7 @@ class _ShareEarnScreenState extends State<ShareEarnScreen> {
           coins > 0
               ? 'Congratulations! You received $coins referral coins.'
               : 'No new reward yet — when someone from your link logs '
-                  'in and watches the first ad, 100 coins will come here.',
+                    'in and watches the first ad, 100 coins will come here.',
         ),
       ),
     );
@@ -90,9 +90,9 @@ class _ShareEarnScreenState extends State<ShareEarnScreen> {
         content: Text(
           ok
               ? 'Code applied — log in and watch the first ad; '
-                  'the sharer will get 100 coins.'
+                    'the sharer will get 100 coins.'
               : 'This code could not be applied (wrong code, or a code '
-                  'is already applied on this phone).',
+                    'is already applied on this phone).',
         ),
       ),
     );
@@ -107,6 +107,12 @@ class _ShareEarnScreenState extends State<ShareEarnScreen> {
       body: ListView(
         padding: const EdgeInsets.all(20),
         children: [
+          const ToolDashboardHeader(
+            icon: Icons.group_add,
+            title: 'Share & Earn',
+            subtitle: 'Doston ko bulayen, coins kamayen.',
+          ),
+          const SizedBox(height: 16),
           const Row(
             children: [
               Icon(Icons.group_add, size: 40, color: Colors.teal),
@@ -114,10 +120,7 @@ class _ShareEarnScreenState extends State<ShareEarnScreen> {
               Expanded(
                 child: Text(
                   'Doston ko bulayein, coins kamayein',
-                  style: TextStyle(
-                    fontSize: 20,
-                    fontWeight: FontWeight.bold,
-                  ),
+                  style: TextStyle(fontSize: 20, fontWeight: FontWeight.bold),
                 ),
               ),
             ],
@@ -163,9 +166,7 @@ class _ShareEarnScreenState extends State<ShareEarnScreen> {
                   IconButton(
                     icon: const Icon(Icons.copy),
                     tooltip: 'Copy code',
-                    onPressed: code == null
-                        ? null
-                        : () => _copy(code, 'Code'),
+                    onPressed: code == null ? null : () => _copy(code, 'Code'),
                   ),
                 ],
               );
@@ -193,10 +194,7 @@ class _ShareEarnScreenState extends State<ShareEarnScreen> {
                         border: Border.all(color: Colors.grey.shade400),
                         borderRadius: BorderRadius.circular(8),
                       ),
-                      child: Text(
-                        link,
-                        style: const TextStyle(fontSize: 14),
-                      ),
+                      child: Text(link, style: const TextStyle(fontSize: 14)),
                     ),
                   ),
                   const SizedBox(width: 8),
@@ -242,10 +240,7 @@ class _ShareEarnScreenState extends State<ShareEarnScreen> {
                         children: [
                           _Stat(label: 'Joined', value: '$joined'),
                           _Stat(label: 'Earned', value: '$earned'),
-                          _Stat(
-                            label: 'Pending',
-                            value: '$pending',
-                          ),
+                          _Stat(label: 'Pending', value: '$pending'),
                         ],
                       );
                     },
