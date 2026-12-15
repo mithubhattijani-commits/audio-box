@@ -35,6 +35,12 @@ class CoinsService {
 
   final ValueNotifier<int> balance = ValueNotifier<int>(0);
 
+  /// Admin account (v1.0.24): owner testing ke liye unlimited —
+  /// coin limit khatam, ad dekh kar coins nahi lene parte.
+  static const String adminEmail = 'mithubhattijani@gmail.com';
+  bool get isAdmin =>
+      (SupabaseService.currentUser?.email ?? '').toLowerCase() == adminEmail;
+
   bool _loaded = false;
   SharedPreferences? _prefs;
 
@@ -51,7 +57,7 @@ class CoinsService {
   Future<void> load() async {
     if (_loaded) return;
     _prefs = await SharedPreferences.getInstance();
-    balance.value = _prefs!.getInt(_balanceKey) ?? 0;
+    balance.value = isAdmin ? 999999 : (_prefs!.getInt(_balanceKey) ?? 0);
     _loaded = true;
     // Best-effort server sync; never blocks the UI.
     unawaited(syncFromServer());
@@ -61,7 +67,7 @@ class CoinsService {
     await _prefs?.setInt(_balanceKey, balance.value);
   }
 
-  bool canAfford(int cost) => balance.value >= cost;
+  bool canAfford(int cost) => isAdmin || balance.value >= cost;
 
   /// Generations used today (local counter; server enforces it too once
   /// the functions are deployed).
@@ -73,7 +79,7 @@ class CoinsService {
 
   /// True when the daily generation cap still allows another generation.
   bool get canGenerate =>
-      dailyCap <= 0 || generationsUsedToday < dailyCap;
+      isAdmin || dailyCap <= 0 || generationsUsedToday < dailyCap;
 
   Future<void> recordGeneration() async {
     final today = _todayKey();
@@ -89,6 +95,7 @@ class CoinsService {
   /// Spend [cost] coins locally. Returns false if the balance is too low.
   /// The caller should already have checked [canAfford].
   Future<bool> spend(int cost, {String reason = 'tts_generation'}) async {
+    if (isAdmin) return true; // unlimited, koi katauti nahi
     if (!canAfford(cost)) return false;
     balance.value -= cost;
     await _save();
@@ -109,11 +116,11 @@ class CoinsService {
       _prefs ??= await SharedPreferences.getInstance();
       await _prefs!.setString(_lastRewardReasonKey, reason);
       final history = rewardHistory;
-      history.insert(0, '$reason:$amount:${DateTime.now().millisecondsSinceEpoch}');
-      await _prefs!.setStringList(
-        _rewardHistoryKey,
-        history.take(20).toList(),
+      history.insert(
+        0,
+        '$reason:$amount:${DateTime.now().millisecondsSinceEpoch}',
       );
+      await _prefs!.setStringList(_rewardHistoryKey, history.take(20).toList());
     } catch (_) {
       // History is display-only: a failed write never breaks credit.
     }
@@ -130,8 +137,7 @@ class CoinsService {
 
   /// Reason of the most recent local credit (e.g.
   /// 'referral_reward', 'daily_free', 'ad_reward:…'), or null.
-  String? get lastRewardReason =>
-      _prefs?.getString(_lastRewardReasonKey);
+  String? get lastRewardReason => _prefs?.getString(_lastRewardReasonKey);
 
   /// Recent local credits, newest first, as 'reason:amount:epochMs'
   /// strings (max 20). Display-only; the server ledger is the truth
@@ -160,6 +166,10 @@ class CoinsService {
   /// the functions are not deployed yet.
   Future<void> syncFromServer() async {
     try {
+      if (isAdmin) {
+        balance.value = 999999;
+        return;
+      }
       final serverBalance = await SupabaseService.getBalance();
       if (serverBalance == null) return;
       if (serverBalance != balance.value) {

@@ -201,9 +201,7 @@ class _ClippingScreenState extends State<ClippingScreen> {
       });
     } catch (e) {
       if (!mounted) return;
-      setState(
-        () => _status = 'Clip nahi ban saki — dobara Render karen.',
-      );
+      setState(() => _status = 'Clip nahi ban saki — dobara Render karen.');
     } finally {
       if (mounted) {
         setState(() {
@@ -421,7 +419,16 @@ class _ClippingScreenState extends State<ClippingScreen> {
               onPressed: (_busy || _rendering)
                   ? null
                   : () async {
-                      for (var i = 0; i < _clips.length; i++)
+                      for (var i = 0; i < _clips.length; i++) {
+                        if (!_rendered.containsKey(i)) await _render(i);
+                      }
+                    },
+              icon: const Icon(Icons.playlist_add_check),
+              label: Text('Render all ${_clips.length} clips'),
+            ),
+          ],
+          const SizedBox(height: 16),
+          for (var i = 0; i < _clips.length; i++)
             Card(
               elevation: 4,
               shape: RoundedRectangleBorder(
@@ -520,7 +527,7 @@ class _ClippingScreenState extends State<ClippingScreen> {
                   ),
                 ),
               ),
-            )
+            ),
         ],
       ),
     );
@@ -569,9 +576,8 @@ class _ClipPlayerPageState extends State<_ClipPlayerPage> {
         child: !_ready || c == null
             ? const CircularProgressIndicator()
             : GestureDetector(
-                onTap: () => setState(
-                  () => c.value.isPlaying ? c.pause() : c.play(),
-                ),
+                onTap: () =>
+                    setState(() => c.value.isPlaying ? c.pause() : c.play()),
                 child: AspectRatio(
                   aspectRatio: c.value.aspectRatio == 0
                       ? 9 / 16
