@@ -4,6 +4,9 @@ import 'dart:io';
 
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
+
+import '../widgets/tool_dashboard_header.dart';
+
 import 'package:share_plus/share_plus.dart';
 import 'package:flutter/services.dart';
 
@@ -1220,10 +1223,7 @@ class _CaptionGeneratorScreenState extends State<CaptionGeneratorScreen> {
                 : '$_fileName\n${'Duration: ${_durationLabel()} • Generate: $_cost coins'}',
             maxLines: 2,
             overflow: TextOverflow.ellipsis,
-            style: const TextStyle(
-              color: Color(0xFF4B5563),
-              fontSize: 12,
-            ),
+            style: const TextStyle(color: Color(0xFF4B5563), fontSize: 12),
           ),
           const SizedBox(height: 8),
           SegmentedButton<String>(
@@ -1347,9 +1347,7 @@ class _CaptionGeneratorScreenState extends State<CaptionGeneratorScreen> {
                           _segments[i].translation,
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
-                          style: const TextStyle(
-                            color: Color(0xFF4B5563),
-                          ),
+                          style: const TextStyle(color: Color(0xFF4B5563)),
                         ),
                   trailing: IconButton(
                     icon: const Icon(Icons.delete, color: Colors.red),
@@ -1921,6 +1919,12 @@ class _CaptionGeneratorScreenState extends State<CaptionGeneratorScreen> {
       ),
       body: Column(
         children: [
+          const ToolDashboardHeader(
+            icon: Icons.closed_caption,
+            title: 'Caption Generator',
+            subtitle: 'AI captions har video ke liye, ek tap mein.',
+          ),
+          const SizedBox(height: 16),
           Padding(
             padding: const EdgeInsets.fromLTRB(12, 8, 12, 0),
             child: Row(
