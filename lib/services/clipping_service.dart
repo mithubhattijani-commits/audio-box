@@ -139,6 +139,7 @@ class ClippingService {
     double? durationSeconds,
   }) async {
     final done = Completer<FFmpegSession>();
+    var lastProgress = 0.0;
     await FFmpegKit.executeWithArgumentsAsync(
       args,
       (s) {
@@ -149,9 +150,13 @@ class ClippingService {
         if (onProgress != null &&
             durationSeconds != null &&
             durationSeconds > 0) {
-          onProgress(
-            (stats.getTime() / 1000 / durationSeconds).clamp(0.0, 1.0),
-          );
+          // Percent sirf aage barhe — stats kabhi peeche jaye to
+          // UI percent ulta na dikhe.
+          final p = (stats.getTime() / 1000 / durationSeconds).clamp(0.0, 1.0);
+          if (p > lastProgress) {
+            lastProgress = p;
+            onProgress(p);
+          }
         }
       },
     );
@@ -252,6 +257,13 @@ class ClippingService {
       );
       aiPicked = false;
     }
+    // Clip shuru/khatam jumlay ke beech mein na kate — qareebi
+    // segment boundary par snap, phir dobara validate.
+    clips = validateClips(
+      snapClipsToSegments(clips, segments),
+      totalSeconds: total,
+      count: count,
+    );
     if (clips.isEmpty) {
       // Paid but got nothing: full refund, own reason.
       await coins.add(
@@ -312,6 +324,51 @@ class ClippingService {
     return picked;
   }
 
+  /// Snap clip start/end to the nearest transcript segment
+  /// boundary (within 1.5 s) so a clip never starts or ends
+  /// mid-sentence / mid-word. Start prefers a boundary at or
+  /// just before the picked start (first word stays whole);
+  /// end prefers a boundary at or just after the picked end.
+  static List<ClipMoment> snapClipsToSegments(
+    List<ClipMoment> clips,
+    List<CaptionSegment> segments,
+  ) {
+    if (segments.isEmpty) return clips;
+    double snapStart(double t) {
+      double? best;
+      for (final s in segments) {
+        final d = (s.start - t).abs();
+        if (d <= 1.5 && s.start <= t + 0.4) {
+          if (best == null || d < (best - t).abs()) best = s.start;
+        }
+      }
+      return best ?? t;
+    }
+
+    double snapEnd(double t) {
+      double? best;
+      for (final s in segments) {
+        final d = (s.end - t).abs();
+        if (d <= 1.5 && s.end >= t - 0.4) {
+          if (best == null || d < (best - t).abs()) best = s.end;
+        }
+      }
+      return best ?? t;
+    }
+
+    return [
+      for (final c in clips)
+        ClipMoment(
+          start: snapStart(c.start),
+          end: snapEnd(c.end),
+          title: c.title,
+          hook: c.hook,
+          score: c.score,
+          reason: c.reason,
+        ),
+    ];
+  }
+
   static Future<List<ClipMoment>> _pickMoments(
     List<CaptionSegment> segments, {
     required int count,
@@ -354,9 +411,10 @@ class ClippingService {
     double segScore(CaptionSegment s) {
       final t = s.text;
       var score = 0.0;
-      if (t.contains('?')) score += 3;
+      // Urdu sawaliya nishan ؟ bhi hook hai, sirf '?' nahi.
+      if (t.contains('?') || t.contains('؟')) score += 3;
       if (t.contains('!')) score += 2;
-      if (RegExp(r'\d').hasMatch(t)) score += 2;
+      if (RegExp(r'[\d۰-۹]').hasMatch(t)) score += 2;
       final lower = t.toLowerCase();
       for (final w in const [
         'never',
@@ -372,6 +430,20 @@ class ClippingService {
         'kyun',
         'kaise',
         'raaz',
+        // Urdu script transcript ke hook alfaaz — pehle sirf
+        // Roman/English thay, Urdu video par picker andha tha.
+        'کبھی',
+        'پیسہ',
+        'مفت',
+        'کیوں',
+        'کیسے',
+        'راز',
+        'خبردار',
+        'رکیں',
+        'دیکھیں',
+        'سنیں',
+        'حیران',
+        'بھول',
       ]) {
         if (lower.contains(w)) score += 1.5;
       }
@@ -383,7 +455,15 @@ class ClippingService {
       var score = 0.0;
       var j = i;
       while (j < segments.length && segments[j].end - segments[i].start < 45) {
-        score += segScore(segments[j]);
+        // Pehle 3 second ka hook sab se qeemti (AutoClip tareeqa:
+        // viewer wahin rukta ya scroll karta hai) — dugna wazan.
+        final early = segments[j].start - segments[i].start < 3;
+        score += segScore(segments[j]) * (early ? 2 : 1);
+        // Lambi khamoshi (dead air) window ko kamzor karti hai.
+        if (j > i) {
+          final gap = segments[j].start - segments[j - 1].end;
+          if (gap > 1.2) score -= (gap - 1.2) * 2;
+        }
         j++;
         final dur = segments[j - 1].end - segments[i].start;
         if (dur >= 20) {
@@ -502,7 +582,14 @@ class ClippingService {
       for (var k = 0; k < chunk.length; k++) {
         final w = chunk[k];
         final start = max(0.0, w.start - clip.start);
-        final end = min(clip.duration, w.end - clip.start);
+        var end = min(clip.duration, w.end - clip.start);
+        // Chhoti khamoshi par caption gayab ho kar flicker na
+        // kare: agle lafz tak (max +0.3 s) dikhta rahe.
+        final nextIdx = i + k + 1;
+        if (nextIdx < words.length) {
+          final nextStart = words[nextIdx].start - clip.start;
+          if (nextStart > end) end = min(end + 0.3, nextStart);
+        }
         if (end <= start) continue;
         final line = StringBuffer();
         for (var m = 0; m < chunk.length; m++) {
@@ -576,37 +663,19 @@ class ClippingService {
         ?.replaceAll(r'\', r'\\')
         .replaceAll(':', r'\:')
         .replaceAll("'", r"\'");
-    final vf =
-        "crop='min(iw,ih*9/16)':'min(ih,iw*16/9)',"
-        'scale=1080:1920,subtitles=$escapedAss'
-        '${escapedFonts == null ? '' : ':fontsdir=$escapedFonts'}';
+    // Measured (2-pass) loudnorm: pehle sirf audio naapo (tez),
+    // phir linear correction — single-pass se awaaz zyada saaf
+    // aur pump nahi karti. Naap fail ho to purana single-pass.
+    final measured = await _measureLoudness(video, clip);
     final session = await _exec(
-      [
-        '-y',
-        '-ss',
-        clip.start.toStringAsFixed(3),
-        '-i',
-        video.path,
-        '-t',
-        clip.duration.toStringAsFixed(3),
-        '-vf',
-        vf,
-        '-af',
-        'loudnorm=I=-14:TP=-1.5:LRA=11',
-        '-c:v',
-        'libx264',
-        '-preset',
-        'veryfast',
-        '-crf',
-        '23',
-        '-c:a',
-        'aac',
-        '-b:a',
-        '160k',
-        '-movflags',
-        '+faststart',
-        outPath,
-      ],
+      buildRenderArgs(
+        inputPath: video.path,
+        outputPath: outPath,
+        clip: clip,
+        escapedAss: escapedAss,
+        escapedFonts: escapedFonts,
+        measured: measured,
+      ),
       onProgress: onProgress,
       durationSeconds: clip.duration,
     );
@@ -623,5 +692,134 @@ class ClippingService {
     // gallery scan nahi karta, MediaStore copy zaroori hai.
     await GallerySaver.saveVideo(out);
     return out;
+  }
+
+  /// FFmpeg render args (pure, testable). Centre-crop 9:16,
+  /// lanczos scale, setsar=1 (anamorphic source na bigre),
+  /// yuv420p/high profile (10-bit/HDR source bhi har player aur
+  /// social app par chale), maxrate cap (upload size control),
+  /// measured loudnorm + chhota fade in/out (click awaz na aye),
+  /// 48 kHz par wapas (loudnorm 192 kHz kar deta hai).
+  static List<String> buildRenderArgs({
+    required String inputPath,
+    required String outputPath,
+    required ClipMoment clip,
+    required String escapedAss,
+    String? escapedFonts,
+    Map<String, String>? measured,
+  }) {
+    final vf =
+        "crop='min(iw,ih*9/16)':'min(ih,iw*16/9)',"
+        'scale=1080:1920:flags=lanczos,setsar=1,subtitles=$escapedAss'
+        '${escapedFonts == null ? '' : ':fontsdir=$escapedFonts'}';
+    final fadeOutStart = max(0.0, clip.duration - 0.15);
+    final af =
+        '${loudnormFilter(measured)},'
+        'afade=t=in:st=0:d=0.05,'
+        'afade=t=out:st=${fadeOutStart.toStringAsFixed(3)}:d=0.15,'
+        'aresample=48000';
+    return [
+      '-y',
+      '-ss',
+      clip.start.toStringAsFixed(3),
+      '-i',
+      inputPath,
+      '-t',
+      clip.duration.toStringAsFixed(3),
+      '-vf',
+      vf,
+      '-af',
+      af,
+      '-c:v',
+      'libx264',
+      '-preset',
+      'veryfast',
+      '-crf',
+      '23',
+      '-maxrate',
+      '12M',
+      '-bufsize',
+      '24M',
+      '-pix_fmt',
+      'yuv420p',
+      '-profile:v',
+      'high',
+      '-c:a',
+      'aac',
+      '-b:a',
+      '160k',
+      '-movflags',
+      '+faststart',
+      outputPath,
+    ];
+  }
+
+  static String loudnormFilter(Map<String, String>? measured) {
+    const base = 'loudnorm=I=-14:TP=-1.5:LRA=11';
+    if (measured == null) return base;
+    return '$base:measured_I=${measured['input_i']}'
+        ':measured_TP=${measured['input_tp']}'
+        ':measured_LRA=${measured['input_lra']}'
+        ':measured_thresh=${measured['input_thresh']}'
+        ':offset=${measured['target_offset']}:linear=true';
+  }
+
+  /// Parse the JSON block loudnorm prints with print_format=json.
+  /// Returns null on silent/unreadable audio (caller falls back
+  /// to single-pass) — kabhi render fail na ho is wajah se.
+  static Map<String, String>? parseLoudnormJson(String logs) {
+    final start = logs.lastIndexOf('{');
+    final end = logs.lastIndexOf('}');
+    if (start < 0 || end <= start) return null;
+    try {
+      final data = jsonDecode(logs.substring(start, end + 1));
+      if (data is! Map) return null;
+      final out = <String, String>{};
+      for (final k in const [
+        'input_i',
+        'input_tp',
+        'input_lra',
+        'input_thresh',
+        'target_offset',
+      ]) {
+        final v = data[k]?.toString();
+        final n = v == null ? null : double.tryParse(v);
+        if (n == null || !n.isFinite) return null;
+        out[k] = v!;
+      }
+      return out;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  /// Audio-only loudness measurement pass for [clip]; null on
+  /// any failure so rendering always proceeds single-pass.
+  static Future<Map<String, String>?> _measureLoudness(
+    File video,
+    ClipMoment clip,
+  ) async {
+    try {
+      final session = await _exec([
+        '-ss',
+        clip.start.toStringAsFixed(3),
+        '-i',
+        video.path,
+        '-t',
+        clip.duration.toStringAsFixed(3),
+        '-vn',
+        '-af',
+        'loudnorm=I=-14:TP=-1.5:LRA=11:print_format=json',
+        '-f',
+        'null',
+        '-',
+      ]);
+      if (!ReturnCode.isSuccess(await session.getReturnCode())) {
+        return null;
+      }
+      return parseLoudnormJson(await session.getAllLogsAsString() ?? '');
+    } catch (_) {
+      return null;
+    }
   }
 }

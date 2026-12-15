@@ -37,11 +37,27 @@ class AnimationExportResult {
   final File file;
   final double durationSeconds;
   final int sceneCount;
+
+  /// False jab saari awaz wali koshishen fail ho gayin aur clip
+  /// captions ke saath khamosh track par bani (v1.0.26) — clip
+  /// phir bhi banti hai, user ko saaf note milta hai.
+  final bool voiceUsed;
   const AnimationExportResult({
     required this.file,
     required this.durationSeconds,
     required this.sceneCount,
+    this.voiceUsed = true,
   });
+}
+
+/// User ko dikhane wala saaf error (v1.0.26). Technical detail
+/// kabhi screen par nahi jati, aur har fail ko 'internet' nahi
+/// kaha jata — asal stage ka naam aata hai.
+class AnimationFailure implements Exception {
+  final String userMessage;
+  const AnimationFailure(this.userMessage);
+  @override
+  String toString() => userMessage;
 }
 
 class AnimationExportService {
@@ -113,25 +129,40 @@ class AnimationExportService {
       onStatus?.call('Style pack check ho raha hai…');
       unawaited(AnimationPack.ensurePack());
 
-      // 1) Voice per sentence.
+      // 1) Voice per sentence. Har jumla: selected → Edge →
+      // Gemini → offline Kokoro → khamosh track. Awaz fail honay
+      // par clip rukti NAHI (v1.0.26) — pehle har fail par
+      // 'internet error' aa jata tha, chahe wajah kuch bhi ho.
       final tts = TtsService();
       final audioFiles = <File>[];
       final durations = <double>[];
+      var voiceUsed = false;
       for (var i = 0; i < sentences.length; i++) {
         onStatus?.call('Awaz ban rahi hai (${i + 1}/${sentences.length})…');
         onProgress?.call(0.05 + 0.30 * (i / sentences.length));
-        final gen = await _voiceWithFallback(tts, sentences[i], voice);
-        final f = File('${work.path}/voice_$i.${gen.ext}');
-        await f.writeAsBytes(gen.bytes);
-        audioFiles.add(f);
-        durations.add(
-          await _probeDuration(f) ??
-              AnimationSceneParser.estimateSeconds(sentences[i]),
-        );
+        final gen = await _voiceChain(tts, sentences[i], voice);
+        if (gen != null) {
+          voiceUsed = true;
+          final f = File('${work.path}/voice_$i.${gen.ext}');
+          await f.writeAsBytes(gen.bytes);
+          audioFiles.add(f);
+          durations.add(
+            await _probeDuration(f) ??
+                AnimationSceneParser.estimateSeconds(sentences[i]),
+          );
+        } else {
+          final secs = AnimationSceneParser.estimateSeconds(sentences[i]);
+          final f = File('${work.path}/voice_$i.m4a');
+          await _silentTrack(f, secs);
+          audioFiles.add(f);
+          durations.add(secs);
+        }
       }
       final scenes = AnimationSceneParser.timeScenes(sentences, durations);
       final totalSeconds = scenes.isEmpty ? 0.0 : scenes.last.end;
-      if (totalSeconds <= 0) throw Exception('Awaz nahi ban saki.');
+      if (totalSeconds <= 0) {
+        throw const AnimationFailure('Clip nahi ban saki — dobara try karen.');
+      }
 
       // 2) Concat voice → one AAC track (mixed mp3/wav inputs).
       onStatus?.call('Awaz jod rahi hai…');
@@ -141,12 +172,18 @@ class AnimationExportService {
       // 3) Render frames → native encoder (silent MP4).
       onStatus?.call('Animation render ho rahi hai…');
       final silent = File('${work.path}/silent.mp4');
-      await _renderFrames(
-        scenes: scenes,
-        template: template,
-        out: silent,
-        onProgress: (p) => onProgress?.call(0.35 + 0.55 * p),
-      );
+      try {
+        await _renderFrames(
+          scenes: scenes,
+          template: template,
+          out: silent,
+          onProgress: (p) => onProgress?.call(0.35 + 0.55 * p),
+        );
+      } catch (_) {
+        throw const AnimationFailure(
+          'Animation render nahi ho saki — doosra style chun kar dobara try karen.',
+        );
+      }
 
       // 4) Mux voice + video, stream copy both.
       onStatus?.call('Video tayyar ho rahi hai…');
@@ -161,7 +198,13 @@ class AnimationExportService {
       final out = File(
         '${downloads.path}/magicbox_animation_${template.id}_$stamp.mp4',
       );
-      await _mux(silent, voiceTrack, out);
+      try {
+        await _mux(silent, voiceTrack, out);
+      } catch (_) {
+        throw const AnimationFailure(
+          'Video file nahi ban saki — dobara try karen.',
+        );
+      }
       // Gallery mein lazmi show ho (v1.0.24) — app folder gallery
       // scan nahi karta, MediaStore copy zaroori hai.
       await GallerySaver.saveVideo(out);
@@ -170,6 +213,7 @@ class AnimationExportService {
         file: out,
         durationSeconds: totalSeconds,
         sceneCount: scenes.length,
+        voiceUsed: voiceUsed,
       );
     } finally {
       try {
@@ -178,37 +222,62 @@ class AnimationExportService {
     }
   }
 
-  /// Voice with automatic fallback (v1.0.24): if the selected
-  /// voice fails — e.g. Kokoro on-device model error
-  /// (Shape(19) /encoder/bert/Shape_1 on the user's phone) — the
-  /// same sentence is retried with the same-gender Edge Urdu
-  /// voice (Asad/Uzma) so the clip still gets made. Only when
-  /// BOTH fail does it throw, with a friendly message (never a
-  /// technical error for the user).
-  static Future<GeneratedAudio> _voiceWithFallback(
+  /// Voice chain (v1.0.26): selected voice (ek retry) → same-gender
+  /// Edge Urdu → same-gender Gemini → offline Kokoro. Sab fail hon
+  /// to null — caller khamosh track laga deta hai, clip phir bhi
+  /// banti hai. Koi technical error user tak nahi jata.
+  static Future<GeneratedAudio?> _voiceChain(
     TtsService tts,
     String text,
     TtsVoice voice,
   ) async {
-    try {
-      return await tts.generateChunkWithFallback(text, voice, lang: 'ur');
-    } catch (_) {
-      if (voice.engine == TtsEngine.edge) {
-        throw Exception(
-          'Awaz nahi ban saki — internet check karke dobara try karen.',
-        );
-      }
-      final edgeVoice = voice.gender == 'Male'
-          ? TtsVoice.byId('asad')
-          : TtsVoice.byId('uzma');
-      try {
-        return await tts.generateChunkWithFallback(text, edgeVoice, lang: 'ur');
-      } catch (_) {
-        throw Exception(
-          'Awaz nahi ban saki — internet check karke dobara try karen.',
-        );
+    final male = voice.gender == 'Male';
+    final candidates = <TtsVoice>[
+      voice,
+      TtsVoice.byId(male ? 'asad' : 'uzma'),
+      TtsVoice.byId(male ? 'charon' : 'aoede'),
+      TtsVoice.byId(male ? 'kokoro_male' : 'kokoro_female'),
+    ];
+    final seen = <String>{};
+    for (final candidate in candidates) {
+      if (!seen.add(candidate.id)) continue;
+      // Online awaz ko ek retry (lamha-bhar ka network jhatka
+      // poori clip na giraye); offline Kokoro ko retry nahi —
+      // model error dobara bhi wahi dega.
+      final attempts = candidate.engine == TtsEngine.kokoro ? 1 : 2;
+      for (var attempt = 0; attempt < attempts; attempt++) {
+        try {
+          final gen = await tts
+              .generateChunkWithFallback(text, candidate, lang: 'ur')
+              .timeout(const Duration(seconds: 50));
+          if (gen.bytes.length > 512) return gen;
+        } catch (_) {
+          if (attempt == 0 && attempts > 1) {
+            await Future<void>.delayed(const Duration(seconds: 2));
+          }
+        }
       }
     }
+    return null;
+  }
+
+  /// Khamosh AAC track (awaz na mile to bhi clip bane, captions
+  /// parhe ja saken).
+  static Future<void> _silentTrack(File out, double seconds) async {
+    await _ffmpeg([
+      '-y',
+      '-f',
+      'lavfi',
+      '-i',
+      'anullsrc=channel_layout=mono:sample_rate=44100',
+      '-t',
+      seconds.toStringAsFixed(2),
+      '-c:a',
+      'aac',
+      '-b:a',
+      '64k',
+      out.path,
+    ], 'Silent track');
   }
 
   static Future<double?> _probeDuration(File file) async {

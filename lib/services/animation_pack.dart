@@ -69,10 +69,15 @@ class AnimationPack {
         return true;
       }
       final file = await _packFile();
-      final client = HttpClient();
+      final client = HttpClient()
+        ..connectionTimeout = const Duration(seconds: 10);
       try {
-        final request = await client.getUrl(Uri.parse(packUrl));
-        final response = await request.close();
+        final request = await client
+            .getUrl(Uri.parse(packUrl))
+            .timeout(const Duration(seconds: 15));
+        final response = await request.close().timeout(
+          const Duration(seconds: 20),
+        );
         if (response.statusCode != 200) return false;
         final part = File('${file.path}.part');
         final sink = part.openWrite();
