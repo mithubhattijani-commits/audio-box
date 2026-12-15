@@ -11,6 +11,7 @@ import '../widgets/advertising_banner.dart';
 import '../widgets/help_whatsapp_button.dart';
 import '../widgets/news_ticker.dart';
 import '../widgets/paid_banner_slot.dart';
+import 'ai_shorts_screen.dart';
 import 'animation_clips_screen.dart';
 import 'article_webview_screen.dart';
 import 'audio_trimmer_screen.dart';
@@ -84,6 +85,13 @@ class HomeScreen extends StatelessWidget {
         ),
       ),
       _Tool(
+        icon: Icons.smart_display,
+        label: 'AI Shorts',
+        onTap: () => Navigator.of(
+          context,
+        ).push(MaterialPageRoute(builder: (_) => AiShortsScreen(coins: coins))),
+      ),
+      _Tool(
         icon: Icons.content_cut,
         label: AppStrings.tr('silence_cut', locale),
         onTap: () => Navigator.of(context).push(
@@ -95,9 +103,9 @@ class HomeScreen extends StatelessWidget {
       _Tool(
         icon: Icons.picture_as_pdf,
         label: 'PDF Tools',
-        onTap: () => Navigator.of(context).push(
-          MaterialPageRoute(builder: (_) => PdfToolsScreen(coins: coins)),
-        ),
+        onTap: () => Navigator.of(
+          context,
+        ).push(MaterialPageRoute(builder: (_) => PdfToolsScreen(coins: coins))),
       ),
       _Tool(
         icon: Icons.edit_note,

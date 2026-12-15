@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../services/caption_direction.dart';
 import '../services/caption_service.dart';
 import '../services/caption_styles.dart';
 
@@ -281,8 +282,14 @@ class StyledCaptionText extends StatelessWidget {
           )
         : inner;
 
+    // Direction from the caption text itself (majority of words),
+    // not only the language picker: an Urdu line under lang 'en'
+    // must still lay its word boxes right-to-left, and an English
+    // line in an Urdu video left-to-right. Tie/empty -> lang.
     return Directionality(
-      textDirection: lang == 'ur' ? TextDirection.rtl : TextDirection.ltr,
+      textDirection: captionIsRtl(text, lang: lang)
+          ? TextDirection.rtl
+          : TextDirection.ltr,
       child: boxed,
     );
   }
