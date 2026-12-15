@@ -9,6 +9,7 @@ import 'package:video_player/video_player.dart';
 import 'coins_service.dart';
 import 'caption_styles.dart';
 import 'remote_config_service.dart';
+import 'transcript_cleanup.dart';
 
 /// One word with its real spoken timing, as returned by the
 /// /transcribe proxy (Whisper word timestamps). When a segment has
@@ -289,6 +290,45 @@ class CaptionService {
         '${m.toString().padLeft(2, '0')}:'
         '${s.toString().padLeft(2, '0')},'
         '${ms.toString().padLeft(3, '0')}';
+  }
+
+  /// Handy-style cleanup (v1.0.27) for fresh transcription output:
+  /// filler/artifact removal, stutter collapse, custom words — in
+  /// both the line text and its timed words, so karaoke stays in
+  /// sync. Lines that were only filler are dropped, unless that
+  /// would empty the whole result (user paid; keep the original).
+  /// Never applied to saved drafts/history the user already edited.
+  static List<CaptionSegment> cleanTranscriptionSegments(
+    List<CaptionSegment> segments, {
+    Map<String, String> customWords = const {},
+  }) {
+    final cleaned = <CaptionSegment>[];
+    for (final seg in segments) {
+      final text = TranscriptCleanup.cleanText(
+        seg.text,
+        customWords: customWords,
+      );
+      if (text.isEmpty) continue;
+      var words = seg.words;
+      if (words.isNotEmpty) {
+        final kept = TranscriptCleanup.keptWordIndices(
+          words.map((w) => w.word).toList(),
+        );
+        words = [
+          for (final i in kept)
+            CaptionWord(
+              word: TranscriptCleanup.applyCustomWords(
+                words[i].word,
+                customWords,
+              ),
+              start: words[i].start,
+              end: words[i].end,
+            ),
+        ];
+      }
+      cleaned.add(seg.copyWith(text: text, words: words));
+    }
+    return cleaned.isEmpty ? segments : cleaned;
   }
 
   /// Build a full SRT document from segments (client-side fallback
@@ -743,7 +783,17 @@ class CaptionService {
     if (result.segments.isEmpty) {
       throw Exception('Transcription returned no captions.');
     }
-    return result;
+    // v1.0.27: Handy-style cleanup + the user's custom words.
+    final cleaned = cleanTranscriptionSegments(
+      result.segments,
+      customWords: await TranscriptCleanup.loadCustomWords(),
+    );
+    return TranscriptionResult(
+      segments: cleaned,
+      srt: buildSrt(cleaned),
+      durationSeconds: result.durationSeconds,
+      model: result.model,
+    );
   }
 
   /// Charge-then-transcribe: 100 coins for this one file/video,

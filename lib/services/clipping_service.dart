@@ -584,7 +584,7 @@ class ClippingService {
   static String buildClipAss({
     required List<CaptionSegment> segments,
     required ClipMoment clip,
-    String fontName = 'Arial',
+    String fontName = 'Poppins',
   }) {
     final buf = StringBuffer()
       ..writeln('[Script Info]')
@@ -751,7 +751,7 @@ class ClippingService {
     required List<CaptionSegment> segments,
     required ClipMoment clip,
     required List<vp.KeepSegment> keeps,
-    String fontName = 'Arial',
+    String fontName = 'Poppins',
   }) {
     final remapped = vp.remapWords([
       for (final w in _clipWords(segments, clip))
@@ -823,6 +823,174 @@ class ClippingService {
     }
   }
 
+  // ---- Caption burn guarantee (v1.0.27 fix) ----
+  // Asal wajah jo phone par captions gayab karti thi: ASS mein
+  // font ka naam 'JameelNooriNastaleeqKasheeda' / 'Arial' tha.
+  // libass font ko us ke ANDAR wale family naam se dhoondta hai
+  // ('Jameel Noori Nastaleeq', spaces ke saath) aur Android par
+  // Arial hota hi nahi — font na mile to libass khamoshi se
+  // kuch render nahi karta, ffmpeg phir bhi success deta hai,
+  // aur bina captions wali clip gallery mein save ho jati thi.
+  // Upar se bundled Jameel font libass mein Urdu glyphs render
+  // hi nahi karta (local ffmpeg par naapa: sahi naam par bhi
+  // 0 pixel), is liye Urdu ke liye phone ki apni Nastaliq/Naskh
+  // font istemal hoti hai. Har render se pehle kaale frame par
+  // probe burn karke YMAX naapa jata hai: captions asal mein
+  // nazar na ayen to agla font, sab fail hon to clip save hi
+  // nahi hoti — bina captions chup chaap kabhi nahi.
+
+  /// Caption text Urdu/Arabic script mein hai?
+  static bool hasArabicScript(String text) =>
+      RegExp(r'[\u0600-\u06FF\u0750-\u077F\uFB50-\uFDFF\uFE70-\uFEFF]')
+          .hasMatch(text);
+
+  /// ASS mein asal caption (Pop) events kitne hain.
+  static int captionDialogueCount(String ass) => ass
+      .split('\n')
+      .where((l) => l.startsWith('Dialogue:') && l.contains(',Pop,'))
+      .length;
+
+  /// Probe ASS: pehla caption event 0–1s par, wohi style/font —
+  /// kaale frame par burn karke nazar aana naapne ke liye.
+  static String buildCaptionProbeAss(String ass) {
+    final lines = ass.split('\n');
+    final style = lines.firstWhere(
+      (l) => l.startsWith('Style: Pop,'),
+      orElse: () => '',
+    );
+    final dialogue = lines.firstWhere(
+      (l) => l.startsWith('Dialogue:') && l.contains(',Pop,'),
+      orElse: () => '',
+    );
+    if (style.isEmpty || dialogue.isEmpty) return '';
+    // Dialogue ke pehle 9 commas ke baad asal text hai.
+    var idx = -1;
+    for (var i = 0; i < 9; i++) {
+      idx = dialogue.indexOf(',', idx + 1);
+      if (idx < 0) return '';
+    }
+    final text = dialogue.substring(idx + 1);
+    return '[Script Info]\nScriptType: v4.00+\nPlayResX: 1080\n'
+        'PlayResY: 1920\n\n[V4+ Styles]\n'
+        'Format: Name, Fontname, Fontsize, PrimaryColour, '
+        'SecondaryColour, OutlineColour, BackColour, Bold, Italic, '
+        'Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, '
+        'BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, '
+        'MarginV, Encoding\n$style\n\n[Events]\n'
+        'Format: Layer, Start, End, Style, Name, MarginL, MarginR, '
+        'MarginV, Effect, Text\n'
+        'Dialogue: 0,0:00:00.00,0:00:01.00,Pop,,0,0,0,,$text\n';
+  }
+
+  static String _escapeFilterPath(String path) => path
+      .replaceAll(r'\', r'\\')
+      .replaceAll(':', r'\:')
+      .replaceAll("'", r"\'");
+
+  /// Kaale frame par probe burn ke args (pure, testable).
+  static List<String> buildCaptionProbeArgs({
+    required String assPath,
+    required String fontsDir,
+  }) => [
+    '-y',
+    '-f',
+    'lavfi',
+    '-i',
+    'color=black:s=1080x1920:d=1:r=5',
+    '-vf',
+    'subtitles=${_escapeFilterPath(assPath)}'
+        ':fontsdir=${_escapeFilterPath(fontsDir)},'
+        'signalstats,metadata=print:key=lavfi.signalstats.YMAX',
+    '-f',
+    'null',
+    '-',
+  ];
+
+  /// Probe logs ka faisla: 1 = captions nazar aye (YMAX zyada),
+  /// 0 = font/glyph fail (kuch render nahi hua), -1 = naap hi
+  /// nahi ho saka (filter ghayab) — tab pehla behtareen font
+  /// rokna nahi, render log wala check phir bhi chalega.
+  static int captionProbeVerdict(String logs) {
+    var ymax = -1;
+    for (final m in RegExp(
+      r'lavfi\.signalstats\.YMAX=(\d+)',
+    ).allMatches(logs)) {
+      final v = int.tryParse(m.group(1)!) ?? -1;
+      if (v > ymax) ymax = v;
+    }
+    if (ymax >= 0) return ymax > 60 ? 1 : 0;
+    if (logs.contains('failed to find any fallback')) return 0;
+    return -1;
+  }
+
+  /// Font candidates tayyar karo (naam = font ke andar wala
+  /// family naam, warna libass dhoond hi nahi pata). Urdu:
+  /// phone ki Nastaliq, phir Naskh, aakhir mein bundled Jameel.
+  /// English/Roman: bundled Poppins Bold. Sab ek hi fontsdir
+  /// mein copy hotay hain, probe har naam ko bari bari naapta hai.
+  static Future<({String fontsDir, List<String> fontNames})>
+  _prepareCaptionFonts(Directory tmp, {required bool urdu}) async {
+    final dir = Directory('${tmp.path}/clip_fonts');
+    if (!await dir.exists()) await dir.create(recursive: true);
+    final names = <String>[];
+
+    Future<void> addAsset(String asset, String file, String family) async {
+      try {
+        final f = File('${dir.path}/$file');
+        if (!await f.exists() || await f.length() == 0) {
+          final data = await rootBundle.load(asset);
+          await f.writeAsBytes(data.buffer.asUint8List(), flush: true);
+        }
+        if (await f.length() > 0) names.add(family);
+      } catch (_) {}
+    }
+
+    Future<void> addSystem(String path, String family) async {
+      try {
+        final src = File(path);
+        if (!await src.exists()) return;
+        final f = File('${dir.path}/${path.split('/').last}');
+        if (!await f.exists() || await f.length() == 0) {
+          await src.copy(f.path);
+        }
+        if (await f.length() > 0 && !names.contains(family)) {
+          names.add(family);
+        }
+      } catch (_) {}
+    }
+
+    if (urdu) {
+      await addSystem(
+        '/system/fonts/NotoNastaliqUrdu-Regular.ttf',
+        'Noto Nastaliq Urdu',
+      );
+      await addSystem(
+        '/system/fonts/NotoNaskhArabic-Bold.ttf',
+        'Noto Naskh Arabic',
+      );
+      await addSystem(
+        '/system/fonts/NotoNaskhArabic-Regular.ttf',
+        'Noto Naskh Arabic',
+      );
+      await addSystem(
+        '/system/fonts/NotoSansArabic-Regular.ttf',
+        'Noto Sans Arabic',
+      );
+      await addAsset(
+        'assets/fonts/JameelNooriNastaleeqKasheeda.ttf',
+        'JameelNooriNastaleeqKasheeda.ttf',
+        'Jameel Noori Nastaleeq',
+      );
+    } else {
+      await addAsset(
+        'assets/fonts/Poppins-Bold.ttf',
+        'Poppins-Bold.ttf',
+        'Poppins',
+      );
+    }
+    return (fontsDir: dir.path, fontNames: names);
+  }
+
   /// Render one clip on-device: trim, centre-crop to 9:16,
   /// scale 1080x1920, burn pop-up captions, loudnorm audio.
   /// Returns the output file in the app Download folder.
@@ -836,23 +1004,24 @@ class ClippingService {
   }) async {
     final tmp = await getTemporaryDirectory();
     final stamp = DateTime.now().millisecondsSinceEpoch;
-    // Urdu captions use the bundled Nastaleeq font via fontsdir —
-    // the phone's Arial has no Urdu glyphs.
-    String? fontsDir;
-    var fontName = 'Arial';
-    if (lang == 'ur') {
-      fontName = 'JameelNooriNastaleeqKasheeda';
-      final dir = Directory('${tmp.path}/clip_fonts');
-      if (!await dir.exists()) await dir.create(recursive: true);
-      final fontFile = File('${dir.path}/$fontName.ttf');
-      if (!await fontFile.exists() || await fontFile.length() == 0) {
-        final data = await rootBundle.load(
-          'assets/fonts/JameelNooriNastaleeqKasheeda.ttf',
-        );
-        await fontFile.writeAsBytes(data.buffer.asUint8List());
-      }
-      fontsDir = dir.path;
+    // Captions lazmi hain: clip ke andar alfaaz hi na hon to
+    // bina captions wali clip chup chaap save nahi hogi.
+    final clipWords = _clipWords(
+      segments,
+      clip,
+    ).where((w) => w.word.trim().isNotEmpty).toList();
+    if (clipWords.isEmpty) {
+      throw Exception(
+        'Is clip mein captions ke alfaaz nahi mile — '
+        'dobara Analyse karke Render karen.',
+      );
     }
+    // Font asal caption script par chuno, chip par nahi: Urdu
+    // video par English chip reh jaye to bhi Urdu font lagega,
+    // Roman transcript par Poppins.
+    final urdu =
+        hasArabicScript(clipWords.map((w) => w.word).join(' ')) ||
+        hasArabicScript(clip.hook);
     // Silence-cut plan (v1.0.27): analyse mein naapi khamoshi
     // cache se, warna sirf clip range naapo. Keeps poora clip
     // hon (koi cut nahi / mehfooz fallback) to purana rasta
@@ -865,17 +1034,57 @@ class ClippingService {
     );
     final silenceCut =
         keeps.length > 1 || vp.keptDuration(keeps) < clip.duration - 0.25;
+    String assFor(String fontName) => silenceCut
+        ? buildRemappedClipAss(
+            segments: segments,
+            clip: clip,
+            keeps: keeps,
+            fontName: fontName,
+          )
+        : buildClipAss(segments: segments, clip: clip, fontName: fontName);
+    // Har font candidate ko kaale frame par probe-burn karke
+    // naapo; jo asal mein nazar aye wohi render mein jayega.
+    final fonts = await _prepareCaptionFonts(tmp, urdu: urdu);
+    final fontsDir = fonts.fontsDir;
     final assFile = File('${tmp.path}/clip_$stamp.ass');
-    await assFile.writeAsString(
-      silenceCut
-          ? buildRemappedClipAss(
-              segments: segments,
-              clip: clip,
-              keeps: keeps,
-              fontName: fontName,
-            )
-          : buildClipAss(segments: segments, clip: clip, fontName: fontName),
-    );
+    var captionsVerified = false;
+    for (final fontName in fonts.fontNames) {
+      final ass = assFor(fontName);
+      if (captionDialogueCount(ass) == 0) continue;
+      await assFile.writeAsString(ass, flush: true);
+      final probeAss = buildCaptionProbeAss(ass);
+      if (probeAss.isEmpty) continue;
+      final probeFile = File('${tmp.path}/clip_probe_$stamp.ass');
+      await probeFile.writeAsString(probeAss, flush: true);
+      try {
+        final probe = await _exec(
+          buildCaptionProbeArgs(assPath: probeFile.path, fontsDir: fontsDir),
+        );
+        final verdict = captionProbeVerdict(
+          await probe.getAllLogsAsString() ?? '',
+        );
+        if (verdict == 1) {
+          captionsVerified = true;
+          break;
+        }
+        if (verdict == -1) {
+          // Naap nahi ho saka (purana ffmpeg build) — behtareen
+          // pehla font rokna nahi; render-log check baqi hai.
+          captionsVerified = true;
+          break;
+        }
+        // verdict 0: is font se kuch render nahi hua, agla try.
+      } catch (_) {
+        captionsVerified = true;
+        break;
+      }
+    }
+    if (!captionsVerified) {
+      throw Exception(
+        'Captions is phone par burn nahi ho sakin — clip save '
+        'nahi ki gayi. Dobara Render karen.',
+      );
+    }
 
     final extDir = await getExternalStorageDirectory();
     final base =
@@ -885,15 +1094,8 @@ class ClippingService {
       await downloads.create(recursive: true);
     }
     final outPath = '${downloads.path}/magicbox_clip_${index + 1}_$stamp.mp4';
-    final escapedAss = assFile.path
-        .replaceAll(r'\', r'\\')
-        .replaceAll(':', r'\:')
-        .replaceAll("'", r"\'");
-
-    final escapedFonts = fontsDir
-        ?.replaceAll(r'\', r'\\')
-        .replaceAll(':', r'\:')
-        .replaceAll("'", r"\'");
+    final escapedAss = _escapeFilterPath(assFile.path);
+    final escapedFonts = _escapeFilterPath(fontsDir);
     // Measured (2-pass) loudnorm: pehle sirf audio naapo (tez),
     // phir linear correction — single-pass se awaaz zyada saaf
     // aur pump nahi karti. Naap fail ho to purana single-pass.
@@ -930,6 +1132,19 @@ class ClippingService {
     final out = File(outPath);
     if (!await out.exists() || await out.length() == 0) {
       throw Exception('Clip render produced no file — please try again.');
+    }
+    // Aakhri hifazat: render log mein font fail aya ho to ye
+    // clip bina captions hai — delete karo, gallery mein mat
+    // bhejo, saaf error do.
+    final renderLogs = await session.getAllLogsAsString() ?? '';
+    if (renderLogs.contains('failed to find any fallback')) {
+      try {
+        await out.delete();
+      } catch (_) {}
+      throw Exception(
+        'Captions burn nahi ho sakin — clip save nahi ki gayi. '
+        'Dobara Render karen.',
+      );
     }
     // Gallery mein lazmi show ho (v1.0.24): app-specific folder
     // gallery scan nahi karta, MediaStore copy zaroori hai.

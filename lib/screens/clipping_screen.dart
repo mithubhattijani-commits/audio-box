@@ -201,7 +201,14 @@ class _ClippingScreenState extends State<ClippingScreen> {
       });
     } catch (e) {
       if (!mounted) return;
-      setState(() => _status = 'Clip nahi ban saki — dobara Render karen.');
+      // Caption wali ghalti saaf dikhao (clip save nahi hui),
+      // baqi par aam paighaam.
+      final msg = e.toString();
+      setState(
+        () => _status = msg.contains('Captions') || msg.contains('captions')
+            ? msg.replaceFirst('Exception: ', '')
+            : 'Clip nahi ban saki — dobara Render karen.',
+      );
     } finally {
       if (mounted) {
         setState(() {

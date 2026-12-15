@@ -11,6 +11,7 @@ import 'ads_service.dart';
 import 'caption_service.dart';
 import 'referral_service.dart';
 import 'remote_config_service.dart';
+import 'timeline_edit_plan.dart';
 
 /// Burn-in quality for the video export (v1.0.10).
 enum VideoExportQuality {
@@ -354,6 +355,62 @@ class VideoExportService {
             ? 'ffmpeg failed (no log output).'
             : 'ffmpeg failed: $shown',
       );
+    } catch (e) {
+      return VideoExportResult(success: false, error: e.toString());
+    }
+  }
+
+  /// Render an OpenCut-style [TimelineEditPlan] (v1.0.27: multi-clip
+  /// trim/split/ripple/speed/volume/fade/transition) to the Download
+  /// folder with the shipped ffmpeg. Caller handles coins/ad, same
+  /// contract as [exportVideo]. If a clip has no audio track the
+  /// first attempt fails and it retries video-only, so a silent
+  /// clip never blocks the whole render.
+  static Future<VideoExportResult> exportTimeline({
+    required TimelineEditPlan plan,
+    required String baseName,
+    void Function(double progress)? onProgress,
+  }) async {
+    _cancelRequested = false;
+    final problems = plan.validate();
+    if (problems.isNotEmpty) {
+      return VideoExportResult(success: false, error: problems.join(' '));
+    }
+    try {
+      final extDir = await getExternalStorageDirectory();
+      final downloads = Directory('${extDir?.path}/Download');
+      if (!await downloads.exists()) {
+        await downloads.create(recursive: true);
+      }
+      final outPath = '${downloads.path}/${baseName}_edited.mp4';
+      for (final assumeAudio in [true, false]) {
+        final session = await _execute(
+          plan.buildFfmpegArgs(outPath, assumeAudio: assumeAudio),
+          onProgress: onProgress,
+          durationSeconds: plan.totalDuration,
+        );
+        final rc = await session.getReturnCode();
+        if (ReturnCode.isSuccess(rc)) {
+          return VideoExportResult(success: true, outputPath: outPath);
+        }
+        if (_cancelRequested || ReturnCode.isCancel(rc)) {
+          await _deleteIfExists(outPath);
+          return const VideoExportResult(success: false, cancelled: true);
+        }
+        if (!assumeAudio) {
+          final logs = await session.getAllLogsAsString() ?? '';
+          final tail = logs.length > 600
+              ? logs.substring(logs.length - 600)
+              : logs;
+          return VideoExportResult(
+            success: false,
+            error: tail.trim().isEmpty
+                ? 'ffmpeg failed (no log output).'
+                : 'ffmpeg failed: ${tail.trim()}',
+          );
+        }
+      }
+      return const VideoExportResult(success: false, error: 'ffmpeg failed.');
     } catch (e) {
       return VideoExportResult(success: false, error: e.toString());
     }

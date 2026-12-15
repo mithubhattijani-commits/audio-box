@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'dart:typed_data';
 import 'dart:ui' as ui;
 
+import 'package:audio_box/services/animation_export_service.dart';
 import 'package:audio_box/services/animation_pack.dart';
 import 'package:audio_box/services/animation_renderer.dart';
 import 'package:audio_box/services/animation_templates.dart';
@@ -209,6 +210,24 @@ void main() {
       // Black -> Y=16.
       final black = Uint8List.fromList(List.filled(16, 0));
       expect(rgbaToYuv420(black, 2, 2).y.first, 16);
+    });
+  });
+
+  group('mux fallback (v1.0.27 download fix)', () {
+    test('copy pehle, re-encode aakhir mein, -shortest kabhi nahi', () {
+      final sets = AnimationExportService.muxArgSets(
+        'silent.mp4',
+        'voice.m4a',
+        'out.mp4',
+      );
+      expect(sets.length, 3);
+      for (final args in sets) {
+        expect(args, isNot(contains('-shortest')));
+        expect(args, containsAll(['0:v:0', '1:a:0']));
+        expect(args.last, 'out.mp4');
+      }
+      expect(sets.first, containsAll(['copy', '+faststart']));
+      expect(sets.last, containsAll(['libx264', 'aac', 'yuv420p']));
     });
   });
 }

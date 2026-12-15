@@ -47,6 +47,7 @@ class _AnimationClipsScreenState extends State<AnimationClipsScreen>
   AnimationFamily? _familyFilter; // null = sab styles
   TtsVoice _voice = TtsVoice.byId('asad');
   bool _busy = false;
+  bool _downloading = false;
   String _status = '';
   double _progress = 0;
   File? _result;
@@ -122,26 +123,51 @@ class _AnimationClipsScreenState extends State<AnimationClipsScreen>
           if (mounted) setState(() => _status = s);
         },
         onProgress: (p) {
-          if (mounted) setState(() => _progress = p);
+          // Kaam ke dauraan 99% se oopar nahi: 100% sirf clip
+          // tayyar honay par, taake '100 par error' na lage.
+          if (mounted) setState(() => _progress = p.clamp(0.0, 0.99));
         },
       );
       if (!mounted) return;
-      final player = VideoPlayerController.file(r.file);
-      await player.initialize();
-      if (!mounted) {
-        await player.dispose();
-        return;
-      }
+      // Clip pehle screen par (v1.0.27): download/share button
+      // preview se pehle aa jayen. Pehle player.initialize()
+      // isi try mein tha — clip banne aur 100% ke baad preview
+      // fail hota to poori clip 'error' ban jati, download
+      // button aata hi nahi tha, aur refund ka jhoota note
+      // bhi lag jata tha (coins asal mein kat chuke hotay thay).
+      final galleryNote = r.gallerySaved
+          ? 'Gallery mein save ho gayi hai.'
+          : 'Gallery save nahi hui — neeche Gallery download '
+                'button dabayen.';
       setState(() {
         _result = r.file;
-        _player = player;
+        _progress = 1;
         _status = r.voiceUsed
             ? 'Clip tayyar hai (${r.durationSeconds.round()} seconds, '
-                  '${r.sceneCount} scenes) — gallery mein save ho gayi.'
+                  '${r.sceneCount} scenes) — $galleryNote'
             : 'Clip tayyar hai (${r.durationSeconds.round()} seconds) — '
                   'is dafa awaz nahi lagi, captions ke saath bani hai. '
-                  'Gallery mein save ho gayi.';
+                  '$galleryNote';
       });
+      // Preview alag koshish: fail ho to sirf preview nahi
+      // chalega, clip aur download phir bhi mojood rahenge.
+      try {
+        final player = VideoPlayerController.file(r.file);
+        await player.initialize().timeout(const Duration(seconds: 15));
+        if (!mounted) {
+          await player.dispose();
+          return;
+        }
+        setState(() => _player = player);
+      } catch (_) {
+        if (mounted) {
+          setState(
+            () => _status =
+                '$_status\nPreview nahi chala, lekin clip tayyar hai — '
+                'Gallery download ya Share se le len.',
+          );
+        }
+      }
     } on InsufficientCoinsException {
       if (mounted) {
         setState(
@@ -174,14 +200,20 @@ class _AnimationClipsScreenState extends State<AnimationClipsScreen>
 
   Future<void> _downloadToGallery() async {
     final file = _result;
-    if (file == null) return;
+    if (file == null || _downloading) return;
+    setState(() {
+      _downloading = true;
+      _status = 'Gallery mein download ho rahi hai…';
+    });
     final ok = await GallerySaver.saveVideo(file);
     if (!mounted) return;
-    setState(
-      () => _status = ok
+    setState(() {
+      _downloading = false;
+      _status = ok
           ? 'Clip gallery mein download ho gayi hai.'
-          : 'Gallery mein save nahi ho saki — Share se save kar len.',
-    );
+          : 'Gallery mein save nahi ho saki — dobara Gallery '
+                'download dabayen, ya Share se save kar len.';
+    });
   }
 
   Future<void> _share() async {
@@ -565,44 +597,49 @@ class _AnimationClipsScreenState extends State<AnimationClipsScreen>
               ),
             ),
           ],
-          if (_result != null && _player != null) ...[
+          if (_result != null) ...[
             const SizedBox(height: 16),
-            Center(
-              child: SizedBox(
-                width: 252,
-                height: 448,
-                child: ClipRRect(
-                  borderRadius: BorderRadius.circular(18),
-                  child: Stack(
-                    alignment: Alignment.center,
-                    children: [
-                      VideoPlayer(_player!),
-                      IconButton.filled(
-                        iconSize: 44,
-                        onPressed: () => setState(() {
-                          _player!.value.isPlaying
-                              ? _player!.pause()
-                              : _player!.play();
-                        }),
-                        icon: Icon(
-                          _player!.value.isPlaying
-                              ? Icons.pause
-                              : Icons.play_arrow,
+            if (_player != null)
+              Center(
+                child: SizedBox(
+                  width: 252,
+                  height: 448,
+                  child: ClipRRect(
+                    borderRadius: BorderRadius.circular(18),
+                    child: Stack(
+                      alignment: Alignment.center,
+                      children: [
+                        VideoPlayer(_player!),
+                        IconButton.filled(
+                          iconSize: 44,
+                          onPressed: () => setState(() {
+                            _player!.value.isPlaying
+                                ? _player!.pause()
+                                : _player!.play();
+                          }),
+                          icon: Icon(
+                            _player!.value.isPlaying
+                                ? Icons.pause
+                                : Icons.play_arrow,
+                          ),
                         ),
-                      ),
-                    ],
+                      ],
+                    ),
                   ),
                 ),
               ),
-            ),
             const SizedBox(height: 12),
             Row(
               children: [
                 Expanded(
                   child: FilledButton.icon(
-                    onPressed: _downloadToGallery,
+                    onPressed: _downloading ? null : _downloadToGallery,
                     icon: const Icon(Icons.download),
-                    label: const Text('Gallery download'),
+                    label: Text(
+                      _downloading
+                          ? 'Download ho rahi hai…'
+                          : 'Gallery download',
+                    ),
                   ),
                 ),
                 const SizedBox(width: 8),

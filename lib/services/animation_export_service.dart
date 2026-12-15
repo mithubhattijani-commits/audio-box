@@ -42,11 +42,19 @@ class AnimationExportResult {
   /// captions ke saath khamosh track par bani (v1.0.26) — clip
   /// phir bhi banti hai, user ko saaf note milta hai.
   final bool voiceUsed;
+
+  /// Gallery (Movies/MagicBox) copy ho gayi ya nahi (v1.0.27).
+  /// Pehle result ignore hota tha aur screen hamesha 'gallery
+  /// mein save ho gayi' keh deti thi — clip na mile to user ko
+  /// download fail lagta tha. Ab sach screen tak jata hai; file
+  /// phir bhi mojood hai, Gallery download dobara dab sakta hai.
+  final bool gallerySaved;
   const AnimationExportResult({
     required this.file,
     required this.durationSeconds,
     required this.sceneCount,
     this.voiceUsed = true,
+    this.gallerySaved = false,
   });
 }
 
@@ -167,7 +175,11 @@ class AnimationExportService {
       // 2) Concat voice → one AAC track (mixed mp3/wav inputs).
       onStatus?.call('Awaz jod rahi hai…');
       final voiceTrack = File('${work.path}/voice.m4a');
-      await _concatAudio(audioFiles, voiceTrack);
+      try {
+        await _concatAudio(audioFiles, voiceTrack);
+      } catch (_) {
+        throw const AnimationFailure('Awaz nahi jud saki — dobara try karen.');
+      }
 
       // 3) Render frames → native encoder (silent MP4).
       onStatus?.call('Animation render ho rahi hai…');
@@ -199,21 +211,29 @@ class AnimationExportService {
         '${downloads.path}/magicbox_animation_${template.id}_$stamp.mp4',
       );
       try {
-        await _mux(silent, voiceTrack, out);
+        await _mux(silent, voiceTrack, out, work);
       } catch (_) {
         throw const AnimationFailure(
           'Video file nahi ban saki — dobara try karen.',
         );
       }
       // Gallery mein lazmi show ho (v1.0.24) — app folder gallery
-      // scan nahi karta, MediaStore copy zaroori hai.
-      await GallerySaver.saveVideo(out);
-      onProgress?.call(1.0);
+      // scan nahi karta, MediaStore copy zaroori hai. Result ab
+      // ignore nahi hota (v1.0.27): fail ho to screen saaf kehti
+      // hai aur download button se dobara ho sakta hai; clip
+      // bani hui hai is liye yeh failure/refund nahi hai.
+      onStatus?.call('Gallery mein save ho rahi hai…');
+      onProgress?.call(0.99);
+      final gallerySaved = await GallerySaver.saveVideo(out);
+      // 100% sirf tab jab clip waqai tayyar ho — pehle 1.0 ke
+      // baad preview fail honay par '100 par error' lagta tha.
+      onProgress?.call(0.99);
       return AnimationExportResult(
         file: out,
         durationSeconds: totalSeconds,
         sceneCount: scenes.length,
         voiceUsed: voiceUsed,
+        gallerySaved: gallerySaved,
       );
     } finally {
       try {
@@ -324,9 +344,18 @@ class AnimationExportService {
     for (final f in inputs) {
       args.addAll(['-i', f.path]);
     }
+    // Har input pehle ek hi format par (44.1kHz mono): Edge mp3,
+    // Kokoro wav aur khamosh track ke sample rate alag hotay
+    // hain, concat filter mukhtalif format par fail ho sakta hai.
     final filter = StringBuffer();
     for (var i = 0; i < inputs.length; i++) {
-      filter.write('[$i:a]');
+      filter.write(
+        '[$i:a]aresample=44100,aformat=sample_fmts=fltp:'
+        'channel_layouts=mono[a$i];',
+      );
+    }
+    for (var i = 0; i < inputs.length; i++) {
+      filter.write('[a$i]');
     }
     filter.write('concat=n=${inputs.length}:v=0:a=1[a]');
     args.addAll([
@@ -406,26 +435,123 @@ class AnimationExportService {
     }
   }
 
-  static Future<void> _mux(File video, File audio, File out) async {
-    await _ffmpeg([
+  /// Mux koshishen (v1.0.27, testable): pehle tez stream-copy,
+  /// phir saada copy, aakhir mein poori re-encode — clip har
+  /// haal mein bane. '-shortest' copy ke saath nahi lagaya:
+  /// woh file kaat kar aisi MP4 bana sakta hai jo player
+  /// kholne se inkaar kar de (100% ke baad error ki ek wajah).
+  /// Awaz aur video ki lambai pehle hi barabar rakhi jati hai.
+  static List<List<String>> muxArgSets(
+    String video,
+    String audio,
+    String out,
+  ) => [
+    [
       '-y',
       '-i',
-      video.path,
+      video,
       '-i',
-      audio.path,
+      audio,
       '-map',
       '0:v:0',
       '-map',
       '1:a:0',
       '-c',
       'copy',
-      '-shortest',
       '-movflags',
       '+faststart',
-      out.path,
-    ], 'Video mux');
-    if (!await out.exists() || await out.length() == 0) {
-      throw Exception('Video file nahi ban saki — dobara try karen.');
+      out,
+    ],
+    [
+      '-y',
+      '-i',
+      video,
+      '-i',
+      audio,
+      '-map',
+      '0:v:0',
+      '-map',
+      '1:a:0',
+      '-c',
+      'copy',
+      out,
+    ],
+    [
+      '-y',
+      '-i',
+      video,
+      '-i',
+      audio,
+      '-map',
+      '0:v:0',
+      '-map',
+      '1:a:0',
+      '-c:v',
+      'libx264',
+      '-preset',
+      'veryfast',
+      '-crf',
+      '20',
+      '-pix_fmt',
+      'yuv420p',
+      '-r',
+      '$animationFps',
+      '-c:a',
+      'aac',
+      '-b:a',
+      '128k',
+      '-ar',
+      '44100',
+      '-ac',
+      '1',
+      '-movflags',
+      '+faststart',
+      out,
+    ],
+  ];
+
+  /// File waqai chal sakti hai? Video + audio stream aur
+  /// duration probe se confirm — sirf size dekhna kaafi nahi,
+  /// adhoori MP4 bhi size rakhti hai magar player nahi kholta.
+  static Future<bool> _isPlayable(File file) async {
+    try {
+      if (!await file.exists() || await file.length() == 0) return false;
+      final session = await FFprobeKit.getMediaInformation(file.path);
+      final info = session.getMediaInformation();
+      if (info == null) return false;
+      final duration = double.tryParse(info.getDuration() ?? '') ?? 0;
+      if (duration <= 0) return false;
+      final streams = info.getStreams();
+      final hasVideo = streams.any((st) => st.getType() == 'video');
+      final hasAudio = streams.any((st) => st.getType() == 'audio');
+      return hasVideo && hasAudio;
+    } catch (_) {
+      return false;
     }
+  }
+
+  static Future<void> _mux(
+    File video,
+    File audio,
+    File out,
+    Directory work,
+  ) async {
+    // Har koshish pehle temp file par, probe pass ho to hi asal
+    // jagah par — adhoori file gallery/download tak kabhi na jaye.
+    final tmpOut = File('${work.path}/final.mp4');
+    Object? lastError;
+    for (final args in muxArgSets(video.path, audio.path, tmpOut.path)) {
+      try {
+        await _ffmpeg(args, 'Video mux');
+        if (await _isPlayable(tmpOut)) {
+          await tmpOut.copy(out.path);
+          if (await out.exists() && await out.length() > 0) return;
+        }
+        lastError = Exception('mux output playable nahi');
+      } catch (e) {
+        lastError = e;
+      }
+    }
+    throw lastError ?? Exception('Video file nahi ban saki');
   }
 }

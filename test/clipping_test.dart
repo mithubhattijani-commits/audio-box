@@ -99,9 +99,12 @@ void main() {
         score: 1,
         reason: '',
       ),
-      fontName: 'JameelNooriNastaleeqKasheeda',
+      fontName: 'Jameel Noori Nastaleeq',
     );
-    expect(ass, contains('JameelNooriNastaleeqKasheeda'));
+    // libass font ko andar wale family naam (spaces) se dhoondta
+    // hai — bina spaces wala naam phone par captions gayab
+    // kar deta tha.
+    expect(ass, contains('Style: Pop,Jameel Noori Nastaleeq,'));
     expect(ass.contains(r'\pos'), isFalse);
   });
   test('snap clips to segment boundaries, no mid-sentence cut', () {
@@ -357,6 +360,80 @@ void main() {
     // Kept duration 28s, fade-out 27.85 par (percent bhi isi par).
     expect(joined, contains('afade=t=out:st=27.850'));
     expect(joined, contains('+faststart'));
+  });
+
+  test('caption font: default Poppins (Arial phone par hota nahi)', () {
+    final ass = ClippingService.buildClipAss(
+      segments: const [CaptionSegment(start: 0, end: 2, text: 'hello world')],
+      clip: const ClipMoment(
+        start: 0,
+        end: 10,
+        title: 't',
+        hook: '',
+        score: 1,
+        reason: '',
+      ),
+    );
+    expect(ass, contains('Style: Pop,Poppins,'));
+    expect(ass.contains('Arial'), isFalse);
+    expect(ClippingService.captionDialogueCount(ass), greaterThan(0));
+  });
+
+  test('script pehchan: Urdu text Urdu font, Roman Poppins', () {
+    expect(ClippingService.hasArabicScript('یہ خبر ہے'), isTrue);
+    expect(ClippingService.hasArabicScript('yeh khabar hai'), isFalse);
+    expect(ClippingService.hasArabicScript(''), isFalse);
+  });
+
+  test('caption probe: ASS retime + YMAX faisla', () {
+    final ass = ClippingService.buildClipAss(
+      segments: const [
+        CaptionSegment(
+          start: 10,
+          end: 12,
+          text: 'hello world',
+          words: [
+            CaptionWord(word: 'hello', start: 10, end: 11),
+            CaptionWord(word: 'world', start: 11, end: 12),
+          ],
+        ),
+      ],
+      clip: const ClipMoment(
+        start: 10,
+        end: 20,
+        title: 't',
+        hook: 'HOOK',
+        score: 1,
+        reason: '',
+      ),
+      fontName: 'Noto Nastaliq Urdu',
+    );
+    final probe = ClippingService.buildCaptionProbeAss(ass);
+    expect(probe, contains('Style: Pop,Noto Nastaliq Urdu,'));
+    expect(probe, contains('0:00:00.00,0:00:01.00,Pop'));
+    expect(probe, contains('hello'));
+    final args = ClippingService.buildCaptionProbeArgs(
+      assPath: '/tmp/p.ass',
+      fontsDir: '/tmp/fonts',
+    ).join(' ');
+    expect(args, contains('subtitles=/tmp/p.ass:fontsdir=/tmp/fonts'));
+    expect(args, contains('signalstats'));
+    // Nazar aya = 1, kaala frame = 0, naap nahi = -1.
+    expect(
+      ClippingService.captionProbeVerdict('lavfi.signalstats.YMAX=235'),
+      1,
+    );
+    expect(
+      ClippingService.captionProbeVerdict(
+        'fontselect: failed to find any fallback with glyph 0x0 '
+        'lavfi.signalstats.YMAX=16',
+      ),
+      0,
+    );
+    expect(ClippingService.captionProbeVerdict('koi log nahi'), -1);
+    // Khali ASS = zero caption events (render rukna chahiye).
+    expect(ClippingService.captionDialogueCount('[Events]\n'), 0);
+    expect(ClippingService.buildCaptionProbeAss('[Events]\n'), '');
   });
 
   test('thumbnail args hook lamhay ka 360x640 frame', () {

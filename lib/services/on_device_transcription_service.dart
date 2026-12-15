@@ -10,6 +10,7 @@ import 'caption_service.dart';
 import 'caption_styles.dart';
 import 'coins_service.dart';
 import 'fastconformer_service.dart';
+import 'transcript_cleanup.dart';
 
 /// On-device transcription (v1.0.14) — Whisper tiny via whisper.cpp,
 /// ported from Jaani Studio's `FileCaptionEngine`
@@ -72,6 +73,16 @@ class OnDeviceTranscriptionService {
   /// one file/video, any length up to the 10-minute limit. The
   /// model download itself stays free.
   static const int transcriptionCostCoins = CaptionPricing.generationCoins;
+
+  /// v1.0.27 Handy-style cleanup + custom words, same as server path.
+  static Future<List<CaptionSegment>> _cleaned(
+    List<CaptionSegment> segments,
+  ) async {
+    return CaptionService.cleanTranscriptionSegments(
+      segments,
+      customWords: await TranscriptCleanup.loadCustomWords(),
+    );
+  }
 
   /// Makes sure the tiny model exists at the plugin's model path.
   /// Downloads to a `.part` file first and renames on success.
@@ -204,7 +215,7 @@ class OnDeviceTranscriptionService {
           onProgress: onProgress,
         );
         onProgress?.call(1.0);
-        return segments;
+        return await _cleaned(segments);
       } catch (_) {
         // FastConformer unavailable/failed: Whisper fallback below
         // (same charge; refund still applies if that also fails).
@@ -280,13 +291,13 @@ class OnDeviceTranscriptionService {
             withWords.add(seg.copyWith(words: segWords));
           }
           onProgress?.call(1.0);
-          return withWords;
+          return await _cleaned(withWords);
         }
       } catch (_) {
         // Word pass failed: phrase segments still stand.
       }
       onProgress?.call(1.0);
-      return segments;
+      return await _cleaned(segments);
     } finally {
       try {
         await wav.delete();

@@ -33,6 +33,8 @@ class AnimationEncoder : MethodChannel.MethodCallHandler {
     private var outputPath: String? = null
     private var width = 720
     private var height = 1280
+    private var lastPtsUs = 0L
+    private var frameDurationUs = 41_667L
     private val bufferInfo = MediaCodec.BufferInfo()
 
     override fun onMethodCall(call: MethodCall, result: MethodChannel.Result) {
@@ -77,6 +79,8 @@ class AnimationEncoder : MethodChannel.MethodCallHandler {
         release(deleteOutput = false)
         width = w
         height = h
+        lastPtsUs = 0L
+        frameDurationUs = if (fps > 0) 1_000_000L / fps else 41_667L
         outputPath = path
         File(path).parentFile?.mkdirs()
         val format = MediaFormat.createVideoFormat(
@@ -114,6 +118,7 @@ class AnimationEncoder : MethodChannel.MethodCallHandler {
         fillPlane(image.planes[2], v, width / 2, height / 2)
         // Image API: offset/size are 0 per MediaCodec docs; the
         // filled planes are the input.
+        lastPtsUs = ptsUs
         enc.queueInputBuffer(inputIndex, 0, 0, ptsUs, 0)
         drain(endOfStream = false)
     }
@@ -152,12 +157,23 @@ class AnimationEncoder : MethodChannel.MethodCallHandler {
     private fun drain(endOfStream: Boolean) {
         val enc = codec ?: return
         val mux = muxer ?: return
+        // v1.0.27: finish par pehle 10ms mein output na mile to
+        // drain wapas aa jata tha aur muxer adhoori file band
+        // kar deta tha — aisi MP4 player nahi kholta (100% ke
+        // baad error). Ab EOS flag milne tak deadline ke andar
+        // intezaar hota hai.
+        val deadline = System.currentTimeMillis() + 15_000
         while (true) {
             val outIndex = enc.dequeueOutputBuffer(
                 bufferInfo, if (endOfStream) 10_000 else 0,
             )
             when {
-                outIndex == MediaCodec.INFO_TRY_AGAIN_LATER -> return
+                outIndex == MediaCodec.INFO_TRY_AGAIN_LATER -> {
+                    if (!endOfStream) return
+                    if (System.currentTimeMillis() > deadline) {
+                        throw IllegalStateException("encoder drain timeout")
+                    }
+                }
                 outIndex == MediaCodec.INFO_OUTPUT_FORMAT_CHANGED -> {
                     if (muxerStarted) {
                         throw IllegalStateException("format changed twice")
@@ -199,10 +215,16 @@ class AnimationEncoder : MethodChannel.MethodCallHandler {
             drain(endOfStream = false)
             inputIndex = enc.dequeueInputBuffer(10_000)
         }
+        // EOS ka timestamp aakhri frame ke baad ka ho, 0 nahi —
+        // kuch encoder 0 par aakhri frame gira dete hain.
         enc.queueInputBuffer(
-            inputIndex, 0, 0, 0, MediaCodec.BUFFER_FLAG_END_OF_STREAM,
+            inputIndex, 0, 0, lastPtsUs + frameDurationUs,
+            MediaCodec.BUFFER_FLAG_END_OF_STREAM,
         )
         drain(endOfStream = true)
+        if (!muxerStarted) {
+            throw IllegalStateException("encoder produced no frames")
+        }
         val path = outputPath ?: throw IllegalStateException("no output")
         release(deleteOutput = false)
         val file = File(path)
