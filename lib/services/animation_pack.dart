@@ -1,4 +1,4 @@
-/// Animation template pack (v1.0.23): download-once, same
+/// Animation template pack v2 (v1.0.25, 20 styles): download-once, same
 /// pattern as kokoro_pack.dart.
 ///
 /// One JSON file (template palettes/motifs + poster thumbnails,
@@ -25,11 +25,11 @@ class AnimationPack {
 
   /// Hosted beside the other app files on the website.
   static const String packUrl =
-      'https://nigraantv.xyz/apps/animation-templates-v1.json';
-  static const String fileName = 'animation-templates-v1.json';
-  static const int expectedBytes = 153897;
+      'https://nigraantv.xyz/apps/animation-templates-v2.json';
+  static const String fileName = 'animation-templates-v2.json';
+  static const int expectedBytes = 155144;
   static const String expectedSha256 =
-      'debfe722748fbd456287251b9d5a24e178e244ea608030f0dfafc4cb30a1d46c';
+      'af8391d8946f4e9a211e0185c8fd9401f8b3a431e42b99c0e4c50187bf3a2d41';
 
   static double get sizeKb => expectedBytes / 1024;
 

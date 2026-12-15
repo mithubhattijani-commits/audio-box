@@ -1,6 +1,6 @@
 /// Animation Clips templates + scene parsing (v1.0.23).
 ///
-/// 15 styles in 2 renderer families:
+/// 20 styles in 2 renderer families (15 purane + 5 naye HyperFrames v1.0.25):
 /// * flat2d — anthropic, breakdown, dankoe, graph, kurzgesagt,
 ///   minimal, stick, vox
 /// * iso3d (fake-3D / isometric) — lowpoly, map, minecraft,
@@ -26,7 +26,8 @@ class AnimationTemplate {
   final String nameUr;
   final AnimationFamily family;
   final String motif; // orbs|steps|lines|chart|planet|dot|stick|
-  // collage|mountains|route|blocks|retro|city|house|room
+  // collage|mountains|route|blocks|retro|city|house|room|
+  // news|waves|paper|orbit|timeline (HyperFrames v1.0.25)
   final int bg;
   final int bg2;
   final int ground;
@@ -103,8 +104,8 @@ class AnimationTemplate {
 class AnimationTemplates {
   AnimationTemplates._();
 
-  static const int packVersion = 1;
-  static const int expectedCount = 15;
+  static const int packVersion = 2;
+  static const int expectedCount = 20;
 
   static const List<String> styleIds = [
     'anthropic',
@@ -122,6 +123,12 @@ class AnimationTemplates {
     'roblox',
     'sims',
     'zackd',
+    // HyperFrames naye 5 (v1.0.25)
+    'newsroom',
+    'neonwave',
+    'papercut',
+    'spaceorbit',
+    'timeline',
   ];
 
   /// Parse a pack (or bundled) JSON document. [requireVersion]
@@ -146,7 +153,7 @@ class AnimationTemplates {
         if (t.id.isEmpty) return null;
         out.add(t);
       }
-      // All 15 known styles must be present (order = picker order).
+      // All 20 known styles must be present (order = picker order).
       final byId = {for (final t in out) t.id: t};
       if (!styleIds.every(byId.containsKey)) return null;
       return [for (final id in styleIds) byId[id]!];

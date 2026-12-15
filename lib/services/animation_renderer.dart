@@ -1,6 +1,6 @@
 /// Deterministic Dart renderer for Animation Clips (v1.0.23).
 ///
-/// One generic [CustomPainter] drives all 15 styles from their
+/// One generic [CustomPainter] drives all 20 styles from their
 /// template (palette + motif + character): two families —
 /// flat 2D and fake-3D/isometric. The same painter renders the
 /// in-app preview, the style-picker thumbnails and every export
@@ -188,6 +188,16 @@ void _paintFlat(
       );
     case 'collage':
       _motifCollage(canvas, t, hero, rng);
+    case 'news':
+      _motifNews(canvas, t, hero, time);
+    case 'waves':
+      _motifWaves(canvas, t, hero, time);
+    case 'paper':
+      _motifPaper(canvas, t, hero, time);
+    case 'orbit':
+      _motifOrbit(canvas, t, hero, time);
+    case 'timeline':
+      _motifTimeline(canvas, t, hero, time);
     default: // orbs, lines, stick
       final outlineOnly = t.motif == 'stick' || t.motif == 'lines';
       canvas.drawCircle(
@@ -226,6 +236,123 @@ void _paintFlat(
   final cx = w * (0.30 + 0.40 * enter);
   final bob = sin(time * 6).abs() * -12;
   _paintCharacter(canvas, t, Offset(cx, groundY + 56 + bob), 1.0, time);
+}
+
+
+// ------------------------------------------------- HyperFrames v1.0.25
+void _motifNews(Canvas canvas, AnimationTemplate t, Offset c, double time) {
+  // Breaking-news banner bars + live dot.
+  canvas.drawRRect(
+    RRect.fromRectAndRadius(
+      Rect.fromCenter(center: c + const Offset(0, -70), width: 520, height: 120),
+      const Radius.circular(18),
+    ),
+    Paint()..color = Color(t.primary),
+  );
+  canvas.drawCircle(
+    c + Offset(-210, -70),
+    22 + sin(time * 4).abs() * 6,
+    Paint()..color = Colors.white,
+  );
+  for (var i = 0; i < 3; i++) {
+    canvas.drawRRect(
+      RRect.fromRectAndRadius(
+        Rect.fromLTWH(c.dx - 250, c.dy + 20 + i * 62, 500 - i * 90, 34),
+        const Radius.circular(10),
+      ),
+      Paint()..color = Color(i == 1 ? t.accent : t.secondary).withValues(alpha: 0.9),
+    );
+  }
+}
+
+void _motifWaves(Canvas canvas, AnimationTemplate t, Offset c, double time) {
+  for (var k = 0; k < 4; k++) {
+    final path = Path();
+    for (var x = -300.0; x <= 300; x += 12) {
+      final y = c.dy - 120 + k * 78 + sin(x / 62 + time * 2.2 + k) * 34;
+      if (x == -300) {
+        path.moveTo(c.dx + x, y);
+      } else {
+        path.lineTo(c.dx + x, y);
+      }
+    }
+    canvas.drawPath(
+      path,
+      Paint()
+        ..color = Color([t.primary, t.secondary, t.accent, t.primary][k])
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 13
+        ..strokeCap = StrokeCap.round,
+    );
+  }
+}
+
+void _motifPaper(Canvas canvas, AnimationTemplate t, Offset c, double time) {
+  // Layered torn-paper sheets.
+  final cols = [t.secondary, t.accent, t.primary];
+  for (var i = 0; i < 3; i++) {
+    canvas.save();
+    canvas.translate(c.dx, c.dy - 40 + i * 26);
+    canvas.rotate((i - 1) * 0.10 + sin(time + i) * 0.02);
+    final w = 470.0 - i * 60;
+    final path = Path()
+      ..moveTo(-w / 2, -110)
+      ..lineTo(w / 2, -90)
+      ..lineTo(w / 2 - 26, 110)
+      ..lineTo(-w / 2 + 20, 92)
+      ..close();
+    canvas.drawPath(path, Paint()..color = Color(cols[i]).withValues(alpha: 0.92));
+    canvas.restore();
+  }
+  canvas.drawCircle(c + const Offset(150, -150), 52, Paint()..color = Color(t.accent));
+}
+
+void _motifOrbit(Canvas canvas, AnimationTemplate t, Offset c, double time) {
+  canvas.drawCircle(c, 86, Paint()..color = Color(t.primary));
+  canvas.drawCircle(c + const Offset(-26, -22), 26, Paint()..color = Color(t.accent));
+  for (var i = 0; i < 3; i++) {
+    final r = 150.0 + i * 62;
+    canvas.drawOval(
+      Rect.fromCenter(center: c, width: r * 2, height: r * 0.86),
+      Paint()
+        ..color = Color(i == 1 ? t.accent : t.secondary).withValues(alpha: 0.85)
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 7,
+    );
+    final a = time * (0.9 - i * 0.18) + i * 2.1;
+    canvas.drawCircle(
+      c + Offset(cos(a) * r, sin(a) * r * 0.43),
+      17,
+      Paint()..color = Color(i == 1 ? t.accent : t.secondary),
+    );
+  }
+}
+
+void _motifTimeline(Canvas canvas, AnimationTemplate t, Offset c, double time) {
+  final top = c.dy - 230;
+  canvas.drawLine(
+    Offset(c.dx, top),
+    Offset(c.dx, top + 460),
+    Paint()
+      ..color = Color(t.primary).withValues(alpha: 0.55)
+      ..strokeWidth = 9
+      ..strokeCap = StrokeCap.round,
+  );
+  final cols = [t.primary, t.secondary, t.accent, t.primary];
+  for (var i = 0; i < 4; i++) {
+    final y = top + 30 + i * 132;
+    final pulse = 1 + sin(time * 3 + i).abs() * 0.18;
+    canvas.drawCircle(Offset(c.dx, y), 27 * pulse, Paint()..color = Color(cols[i]));
+    canvas.drawCircle(Offset(c.dx, y), 11, Paint()..color = Colors.white);
+    final left = i.isEven;
+    canvas.drawRRect(
+      RRect.fromRectAndRadius(
+        Rect.fromLTWH(left ? c.dx - 285 : c.dx + 55, y - 34, 230, 68),
+        const Radius.circular(16),
+      ),
+      Paint()..color = Color(cols[i]).withValues(alpha: 0.88),
+    );
+  }
 }
 
 void _motifChart(Canvas canvas, AnimationTemplate t, Offset c, double time) {
