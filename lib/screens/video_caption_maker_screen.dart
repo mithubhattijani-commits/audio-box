@@ -4,6 +4,9 @@ import 'dart:io';
 
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
+
+import '../widgets/tool_dashboard_header.dart';
+
 import 'package:share_plus/share_plus.dart';
 import 'package:flutter/services.dart';
 import 'package:video_player/video_player.dart';
@@ -1223,10 +1226,7 @@ class _VideoCaptionMakerScreenState extends State<VideoCaptionMakerScreen> {
                 : '$_fileName\n${'Duration: ${_clockLabel(_duration ?? Duration.zero)} • Generate: $_cost coins${_isVertical ? ' • Vertical' : ''}'}',
             maxLines: 2,
             overflow: TextOverflow.ellipsis,
-            style: const TextStyle(
-              color: Color(0xFF4B5563),
-              fontSize: 12,
-            ),
+            style: const TextStyle(color: Color(0xFF4B5563), fontSize: 12),
           ),
           const SizedBox(height: 8),
           SegmentedButton<String>(
@@ -1350,9 +1350,7 @@ class _VideoCaptionMakerScreenState extends State<VideoCaptionMakerScreen> {
                           _segments[i].translation,
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
-                          style: const TextStyle(
-                            color: Color(0xFF4B5563),
-                          ),
+                          style: const TextStyle(color: Color(0xFF4B5563)),
                         ),
                   trailing: IconButton(
                     icon: const Icon(Icons.delete, color: Colors.red),
@@ -1816,11 +1814,7 @@ class _VideoCaptionMakerScreenState extends State<VideoCaptionMakerScreen> {
             child: Column(
               mainAxisSize: MainAxisSize.min,
               children: [
-                const Icon(
-                  Icons.movie,
-                  color: Color(0xFF6B7280),
-                  size: 54,
-                ),
+                const Icon(Icons.movie, color: Color(0xFF6B7280), size: 54),
                 const SizedBox(height: 8),
                 Text(
                   _fileName == null
@@ -2029,6 +2023,12 @@ class _VideoCaptionMakerScreenState extends State<VideoCaptionMakerScreen> {
       ),
       body: Column(
         children: [
+          const ToolDashboardHeader(
+            icon: Icons.subtitles,
+            title: 'Video Captions',
+            subtitle: 'Video par professional Urdu/English captions, styles ke saath.',
+          ),
+          const SizedBox(height: 16),
           Padding(
             padding: const EdgeInsets.fromLTRB(12, 8, 12, 0),
             child: Row(
