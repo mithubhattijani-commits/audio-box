@@ -67,7 +67,7 @@ class HomeScreen extends StatelessWidget {
         label: AppStrings.tr('clipping_tool', locale),
         onTap: () => Navigator.of(context).push(
           MaterialPageRoute(
-            builder: (_) => ClippingScreen(coins: coins),
+            builder: (_) => ClippingScreen(coins: coins, locale: locale),
           ),
         ),
       ),
@@ -231,12 +231,14 @@ class HomeScreen extends StatelessWidget {
                             crossAxisAlignment: CrossAxisAlignment.stretch,
                             children: [
                               Expanded(child: _ToolCard(tool: tools[row])),
-                              const SizedBox(width: 12),
-                              Expanded(
-                                child: row + 1 < tools.length
-                                    ? _ToolCard(tool: tools[row + 1])
-                                    : const SizedBox.shrink(),
-                              ),
+                              // Odd tool count: last card spans the
+                              // full row — no empty half-row gap.
+                              if (row + 1 < tools.length) ...[
+                                const SizedBox(width: 12),
+                                Expanded(
+                                  child: _ToolCard(tool: tools[row + 1]),
+                                ),
+                              ],
                             ],
                           ),
                         ),
@@ -405,8 +407,8 @@ class HomeScreen extends StatelessWidget {
                   const SizedBox(height: 16),
                   Text(
                     locale.languageCode == 'ur'
-                        ? 'کیپشنز: ہر فائل/ویڈیو کے لیے 100 کوائنز، دونوں انجنوں پر۔ پرو اسٹائل/فونٹ/پری سیٹ فی پروجیکٹ ایک بار اضافی 50 کوائنز۔ برن اِن 10 کوائنز فی منٹ اور ترجمہ 25 کوائنز فی منٹ الگ ہیں۔'
-                        : 'Captions: 100 coins per file/video on either engine. Pro style/font/preset +50 once per project. Burn-in 10/min and translation 25/min are separate.',
+                        ? 'کیپشنز: ہر فائل/ویڈیو کے لیے 100 کوائنز، دونوں انجنوں پر۔ وائرل کلپس: 100 کوائنز فی ویڈیو۔ پرو اسٹائل/فونٹ/پری سیٹ فی پروجیکٹ ایک بار اضافی 50 کوائنز۔ برن اِن 10 کوائنز فی منٹ اور ترجمہ 25 کوائنز فی منٹ الگ ہیں۔'
+                        : 'Captions: 100 coins per file/video on either engine. Viral Clips: 100 coins per video. Pro style/font/preset +50 once per project. Burn-in 10/min and translation 25/min are separate.',
                     style: const TextStyle(color: Colors.grey, fontSize: 12),
                     textAlign: TextAlign.center,
                   ),

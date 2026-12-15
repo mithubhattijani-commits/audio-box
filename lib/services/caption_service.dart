@@ -756,6 +756,7 @@ class CaptionService {
     required String lang,
     Duration? duration,
     int extraCoins = 0,
+    String reason = 'caption_generation',
   }) async {
     final cost = generationCostCoins + extraCoins;
     if (!coins.canAfford(cost)) {
@@ -763,7 +764,7 @@ class CaptionService {
     }
     final spent = await coins.spend(
       cost,
-      reason: extraCoins > 0 ? 'caption_generation_pro' : 'caption_generation',
+      reason: extraCoins > 0 ? '${reason}_pro' : reason,
     );
     if (!spent) {
       throw InsufficientCoinsException(cost);
@@ -776,7 +777,12 @@ class CaptionService {
       );
     } catch (e) {
       // Transcription failed after the charge: refund in full.
-      await coins.add(cost, reason: 'caption_failed_refund');
+      await coins.add(
+        cost,
+        reason: reason == 'caption_generation'
+            ? 'caption_failed_refund'
+            : '${reason}_failed_refund',
+      );
       rethrow;
     }
   }

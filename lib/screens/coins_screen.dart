@@ -208,9 +208,11 @@ class _CoinsScreenState extends State<CoinsScreen> {
             // caption-generation price as the server engine.
             const _EnginesSection(),
             const SizedBox(height: 12),
-            const Text(
-              'Caption generation: 100 coins per file/video on either engine. Pro style/font/preset: +50 once per project. Burn-in (10/min) and caption translation (25/min) are charged separately.',
-              style: TextStyle(color: Colors.grey, fontSize: 12),
+            Text(
+              Localizations.localeOf(context).languageCode == 'ur'
+                  ? 'کیپشنز: ہر فائل/ویڈیو کے لیے 100 کوائنز، دونوں انجنوں پر۔ وائرل کلپس: 100 کوائنز فی ویڈیو۔ پرو اسٹائل/فونٹ/پری سیٹ فی پروجیکٹ ایک بار اضافی 50 کوائنز۔ برن اِن 10 کوائنز فی منٹ اور ترجمہ 25 کوائنز فی منٹ الگ ہیں۔'
+                  : 'Caption generation: 100 coins per file/video on either engine. Viral Clips: 100 coins per video. Pro style/font/preset: +50 once per project. Burn-in (10/min) and caption translation (25/min) are charged separately.',
+              style: const TextStyle(color: Colors.grey, fontSize: 12),
             ),
             const SizedBox(height: 16),
             const Text(

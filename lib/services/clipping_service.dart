@@ -6,6 +6,7 @@ import 'dart:math';
 import 'package:ffmpeg_kit_flutter_new/ffmpeg_kit.dart';
 import 'package:ffmpeg_kit_flutter_new/ffmpeg_session.dart';
 import 'package:ffmpeg_kit_flutter_new/return_code.dart';
+import 'package:flutter/services.dart' show rootBundle;
 import 'package:http/http.dart' as http;
 import 'package:path_provider/path_provider.dart';
 
@@ -34,13 +35,13 @@ class ClipMoment {
   double get duration => end - start;
 
   factory ClipMoment.fromJson(Map<String, dynamic> j) => ClipMoment(
-        start: (j['start'] as num?)?.toDouble() ?? 0,
-        end: (j['end'] as num?)?.toDouble() ?? 0,
-        title: (j['title'] ?? 'Clip').toString(),
-        hook: (j['hook'] ?? '').toString(),
-        score: (j['score'] as num?)?.toInt() ?? 0,
-        reason: (j['reason'] ?? '').toString(),
-      );
+    start: (j['start'] as num?)?.toDouble() ?? 0,
+    end: (j['end'] as num?)?.toDouble() ?? 0,
+    title: (j['title'] ?? 'Clip').toString(),
+    hook: (j['hook'] ?? '').toString(),
+    score: (j['score'] as num?)?.toInt() ?? 0,
+    reason: (j['reason'] ?? '').toString(),
+  );
 }
 
 /// Magic Box Clipping Tool (15 Dec 2026).
@@ -61,8 +62,7 @@ class ClipMoment {
 ///   Audio is extracted as small mono MP3 first so a 10-minute
 ///   video stays far under the 25 MB upload cap.
 class ClippingService {
-  static String get _base =>
-      RemoteConfigService.instance.config.tts.proxyUrl;
+  static String get _base => RemoteConfigService.instance.config.tts.proxyUrl;
 
   static bool isDirectVideoLink(String url) {
     final u = Uri.tryParse(url.trim());
@@ -77,20 +77,59 @@ class ClippingService {
         path.endsWith('.mkv');
   }
 
-  /// Download a direct video-file link into temp storage.
+  /// Hard cap for a direct-link download (streamed to disk, never
+  /// held in memory). 10-minute phone videos stay well under this.
+  static const int maxDownloadBytes = 512 * 1024 * 1024;
+  static const int maxClipSeconds = 60;
+  static const int minClipSeconds = 8;
+  static const int maxClips = 12;
+
+  /// Download a direct video-file link into temp storage, streamed
+  /// chunk by chunk with a size cap (aborts + deletes over cap).
   static Future<File> downloadDirectLink(String url) async {
     final tmp = await getTemporaryDirectory();
-    final ext = url.split('?').first.split('.').last.toLowerCase();
-    final out = File(
-        '${tmp.path}/clip_src_${DateTime.now().millisecondsSinceEpoch}.$ext');
-    final res = await http
-        .get(Uri.parse(url.trim()))
-        .timeout(const Duration(minutes: 5));
-    if (res.statusCode != 200 || res.bodyBytes.isEmpty) {
-      throw Exception('Download failed (${res.statusCode}).');
+    var ext = url.split('?').first.split('.').last.toLowerCase();
+    if (!const {'mp4', 'mov', 'webm', 'm4v', 'mkv'}.contains(ext)) {
+      ext = 'mp4';
     }
-    await out.writeAsBytes(res.bodyBytes);
-    return out;
+    final out = File(
+      '${tmp.path}/clip_src_${DateTime.now().millisecondsSinceEpoch}.$ext',
+    );
+    final client = http.Client();
+    try {
+      final res = await client
+          .send(http.Request('GET', Uri.parse(url.trim())))
+          .timeout(const Duration(minutes: 5));
+      if (res.statusCode != 200) {
+        throw Exception('Download failed (${res.statusCode}).');
+      }
+      final declared = res.contentLength;
+      if (declared != null && declared > maxDownloadBytes) {
+        throw Exception('Video file is too large (max 512 MB).');
+      }
+      final sink = out.openWrite();
+      var received = 0;
+      try {
+        await for (final chunk in res.stream.timeout(
+          const Duration(minutes: 5),
+        )) {
+          received += chunk.length;
+          if (received > maxDownloadBytes) {
+            throw Exception('Video file is too large (max 512 MB).');
+          }
+          sink.add(chunk);
+        }
+      } finally {
+        await sink.close();
+      }
+      if (received == 0) throw Exception('Download failed (empty file).');
+      return out;
+    } catch (_) {
+      if (await out.exists()) await out.delete();
+      rethrow;
+    } finally {
+      client.close();
+    }
   }
 
   static Future<FFmpegSession> _exec(
@@ -110,7 +149,8 @@ class ClippingService {
             durationSeconds != null &&
             durationSeconds > 0) {
           onProgress(
-              (stats.getTime() / 1000 / durationSeconds).clamp(0.0, 1.0));
+            (stats.getTime() / 1000 / durationSeconds).clamp(0.0, 1.0),
+          );
         }
       },
     );
@@ -122,15 +162,28 @@ class ClippingService {
   static Future<File> extractAudio(File video) async {
     final tmp = await getTemporaryDirectory();
     final out = File(
-        '${tmp.path}/clip_audio_${DateTime.now().millisecondsSinceEpoch}.mp3');
+      '${tmp.path}/clip_audio_${DateTime.now().millisecondsSinceEpoch}.mp3',
+    );
     final session = await _exec([
-      '-y', '-i', video.path,
-      '-vn', '-ac', '1', '-ar', '16000', '-b:a', '32k',
+      '-y',
+      '-i',
+      video.path,
+      '-vn',
+      '-ac',
+      '1',
+      '-ar',
+      '16000',
+      '-b:a',
+      '32k',
       out.path,
     ]);
     if (!ReturnCode.isSuccess(await session.getReturnCode()) ||
-        !await out.exists()) {
-      throw Exception('Could not read audio from this video.');
+        !await out.exists() ||
+        await out.length() == 0) {
+      throw Exception(
+        'This video has no readable audio track — viral clips need '
+        'a video with spoken audio.',
+      );
     }
     return out;
   }
@@ -139,35 +192,123 @@ class ClippingService {
   /// failure) then pick viral moments. If /clip-moments is not
   /// reachable yet (Worker not redeployed), a local heuristic
   /// picker still returns clips — the user never pays for nothing.
-  static Future<({List<CaptionSegment> segments, List<ClipMoment> clips, bool aiPicked})>
-      analyse({
+  static Future<
+    ({
+      List<CaptionSegment> segments,
+      List<ClipMoment> clips,
+      bool aiPicked,
+      bool refunded,
+    })
+  >
+  analyse({
     required CoinsService coins,
     required File video,
     required String lang,
     Duration? duration,
     int count = 10,
   }) async {
+    // 10-minute limit is enforced BEFORE any charge — including
+    // when the duration probe failed (unknown length = blocked).
+    if (duration == null) {
+      throw Exception(
+        'Could not read this video\'s length, so it cannot be '
+        'checked against the 10-minute limit. Please pick the '
+        'video again or use a different file.',
+      );
+    }
+    if (duration.inSeconds > CaptionService.maxDurationSeconds) {
+      throw Exception(
+        'Video is longer than 10 minutes — please trim it first.',
+      );
+    }
     final audio = await extractAudio(video);
     final result = await CaptionService.transcribeCharged(
       coins: coins,
       file: audio,
       lang: lang,
       duration: duration,
+      reason: 'viral_clips',
     );
     final segments = result.segments;
+    final total = duration.inSeconds.toDouble();
+    var clips = <ClipMoment>[];
+    var aiPicked = false;
     try {
-      final clips = await _pickMoments(segments, count: count);
-      if (clips.isNotEmpty) {
-        return (segments: segments, clips: clips, aiPicked: true);
-      }
+      clips = validateClips(
+        await _pickMoments(segments, count: count),
+        totalSeconds: total,
+        count: count,
+      );
+      aiPicked = clips.isNotEmpty;
     } catch (_) {
-      // Fall through to the local picker below.
+      clips = const [];
+    }
+    if (clips.isEmpty) {
+      clips = validateClips(
+        heuristicPick(segments, count: count),
+        totalSeconds: total,
+        count: count,
+      );
+      aiPicked = false;
+    }
+    if (clips.isEmpty) {
+      // Paid but got nothing: full refund, own reason.
+      await coins.add(
+        CaptionService.generationCostCoins,
+        reason: 'viral_clips_refund',
+      );
+      return (
+        segments: segments,
+        clips: clips,
+        aiPicked: false,
+        refunded: true,
+      );
     }
     return (
       segments: segments,
-      clips: heuristicPick(segments, count: count),
-      aiPicked: false,
+      clips: clips,
+      aiPicked: aiPicked,
+      refunded: false,
     );
+  }
+
+  /// Validate AI/heuristic clips: clamp to the video, enforce
+  /// 8–60 s, drop overlaps (best score wins), cap count + score.
+  static List<ClipMoment> validateClips(
+    List<ClipMoment> raw, {
+    required double totalSeconds,
+    int count = 10,
+  }) {
+    final cap = count.clamp(1, maxClips);
+    final cleaned = <ClipMoment>[];
+    for (final c in raw) {
+      if (!c.start.isFinite || !c.end.isFinite) continue;
+      final start = c.start.clamp(0.0, totalSeconds);
+      var end = c.end.clamp(0.0, totalSeconds);
+      if (end - start > maxClipSeconds) end = start + maxClipSeconds;
+      if (end - start < minClipSeconds) continue;
+      cleaned.add(
+        ClipMoment(
+          start: start,
+          end: end,
+          title: c.title.trim().isEmpty
+              ? 'Clip'
+              : c.title.trim().substring(0, c.title.trim().length.clamp(0, 90)),
+          hook: c.hook.trim().substring(0, c.hook.trim().length.clamp(0, 70)),
+          score: c.score.clamp(0, 100),
+          reason: c.reason.trim(),
+        ),
+      );
+    }
+    cleaned.sort((a, b) => b.score.compareTo(a.score));
+    final picked = <ClipMoment>[];
+    for (final c in cleaned) {
+      if (picked.any((p) => c.start < p.end && p.start < c.end)) continue;
+      picked.add(c);
+      if (picked.length >= cap) break;
+    }
+    picked.sort((a, b) => a.start.compareTo(b.start));
+    return picked;
   }
 
   static Future<List<ClipMoment>> _pickMoments(
@@ -194,9 +335,10 @@ class ClippingService {
     if (raw is! List) return const [];
     return raw
         .whereType<Map>()
-        .map((e) => ClipMoment.fromJson(
-            e.map((k, v) => MapEntry(k.toString(), v))))
-        .where((c) => c.duration >= 8)
+        .map(
+          (e) =>
+              ClipMoment.fromJson(e.map((k, v) => MapEntry(k.toString(), v))),
+        )
         .toList();
   }
 
@@ -216,8 +358,19 @@ class ClippingService {
       if (RegExp(r'\d').hasMatch(t)) score += 2;
       final lower = t.toLowerCase();
       for (final w in const [
-        'never', 'secret', 'free', 'money', 'stop', 'why', 'how',
-        'kabhi', 'paisa', 'muft', 'kyun', 'kaise', 'raaz',
+        'never',
+        'secret',
+        'free',
+        'money',
+        'stop',
+        'why',
+        'how',
+        'kabhi',
+        'paisa',
+        'muft',
+        'kyun',
+        'kaise',
+        'raaz',
       ]) {
         if (lower.contains(w)) score += 1.5;
       }
@@ -228,28 +381,28 @@ class ClippingService {
     for (var i = 0; i < segments.length; i++) {
       var score = 0.0;
       var j = i;
-      while (j < segments.length &&
-          segments[j].end - segments[i].start < 45) {
+      while (j < segments.length && segments[j].end - segments[i].start < 45) {
         score += segScore(segments[j]);
         j++;
         final dur = segments[j - 1].end - segments[i].start;
         if (dur >= 20) {
-          candidates.add(ClipMoment(
-            start: segments[i].start,
-            end: segments[j - 1].end,
-            title: segments[i].text,
-            hook: '',
-            score: min(99, (score * 8).round()),
-            reason: 'Strong hook words in this part',
-          ));
+          candidates.add(
+            ClipMoment(
+              start: segments[i].start,
+              end: segments[j - 1].end,
+              title: segments[i].text,
+              hook: '',
+              score: min(99, (score * 8).round()),
+              reason: 'Strong hook words in this part',
+            ),
+          );
         }
       }
     }
     candidates.sort((a, b) => b.score.compareTo(a.score));
     final picked = <ClipMoment>[];
     for (final c in candidates) {
-      final overlaps =
-          picked.any((p) => c.start < p.end && p.start < c.end);
+      final overlaps = picked.any((p) => c.start < p.end && p.start < c.end);
       if (!overlaps) picked.add(c);
       if (picked.length >= count) break;
     }
@@ -264,6 +417,7 @@ class ClippingService {
   static String buildClipAss({
     required List<CaptionSegment> segments,
     required ClipMoment clip,
+    String fontName = 'Arial',
   }) {
     final buf = StringBuffer()
       ..writeln('[Script Info]')
@@ -273,17 +427,21 @@ class ClippingService {
       ..writeln()
       ..writeln('[V4+ Styles]')
       ..writeln(
-          'Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding')
+        'Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding',
+      )
       // White words, thick black outline.
       ..writeln(
-          'Style: Pop,Arial,84,&H00FFFFFF,&H0000FFFF,&H00000000,&H90000000,-1,0,0,0,100,100,0,0,1,10,2,2,60,60,420,1')
+        'Style: Pop,$fontName,84,&H00FFFFFF,&H0000FFFF,&H00000000,&H90000000,-1,0,0,0,100,100,0,0,1,10,2,2,60,60,420,1',
+      )
       // Hook: yellow on black box, top centre.
       ..writeln(
-          'Style: Hook,Arial,64,&H0000FFFF,&H0000FFFF,&H00000000,&H00000000,-1,0,0,0,100,100,0,0,3,14,0,8,60,60,140,1')
+        'Style: Hook,$fontName,64,&H0000FFFF,&H0000FFFF,&H00000000,&H00000000,-1,0,0,0,100,100,0,0,3,14,0,8,60,60,140,1',
+      )
       ..writeln()
       ..writeln('[Events]')
       ..writeln(
-          'Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text');
+        'Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text',
+      );
 
     String ts(double s) {
       final cs = (s * 100).round();
@@ -296,13 +454,21 @@ class ClippingService {
           '${c.toString().padLeft(2, '0')}';
     }
 
-    String esc(String t) =>
-        t.replaceAll('{', '(').replaceAll('}', ')').replaceAll('\n', ' ');
+    // ASS-safe text: backslash/braces would start override tags,
+    // so strip them; newlines become spaces (single-line pop-ups).
+    String esc(String t) => t
+        .replaceAll('\\', '')
+        .replaceAll('{', '')
+        .replaceAll('}', '')
+        .replaceAll('\r', ' ')
+        .replaceAll('\n', ' ')
+        .trim();
 
     if (clip.hook.trim().isNotEmpty) {
       buf.writeln(
-          'Dialogue: 1,${ts(0)},${ts(min(2.6, clip.duration))},Hook,,0,0,0,,'
-          '{\\fad(120,120)}${esc(clip.hook.trim().toUpperCase())}');
+        'Dialogue: 1,${ts(0)},${ts(min(2.6, clip.duration))},Hook,,0,0,0,,'
+        '{\\fad(120,120)}${esc(clip.hook.trim().toUpperCase())}',
+      );
     }
 
     // Flatten to timed words inside the clip window.
@@ -310,17 +476,20 @@ class ClippingService {
     for (final seg in segments) {
       if (seg.end <= clip.start || seg.start >= clip.end) continue;
       if (seg.words.isNotEmpty) {
-        words.addAll(seg.words.where(
-            (w) => w.end > clip.start && w.start < clip.end));
+        words.addAll(
+          seg.words.where((w) => w.end > clip.start && w.start < clip.end),
+        );
       } else {
         final parts = seg.text.split(RegExp(r'\s+'))
           ..removeWhere((w) => w.isEmpty);
         for (var i = 0; i < parts.length; i++) {
-          words.add(CaptionWord(
-            word: parts[i],
-            start: CaptionService.wordStartOf(seg, i),
-            end: CaptionService.wordEndOf(seg, i),
-          ));
+          words.add(
+            CaptionWord(
+              word: parts[i],
+              start: CaptionService.wordStartOf(seg, i),
+              end: CaptionService.wordEndOf(seg, i),
+            ),
+          );
         }
       }
     }
@@ -340,15 +509,15 @@ class ClippingService {
           if (m == k) {
             // Yellow fill, black outline, pop scale 125 -> 100.
             line.write(
-                '{\\c&H00FFFF&\\3c&H000000&\\bord12\\fscx125\\fscy125'
-                '\\t(0,120,\\fscx100\\fscy100)}${esc(chunk[m].word)}'
-                '{\\r}');
+              '{\\c&H00FFFF&\\3c&H000000&\\bord12\\fscx125\\fscy125'
+              '\\t(0,120,\\fscx100\\fscy100)}${esc(chunk[m].word)}'
+              '{\\r}',
+            );
           } else {
             line.write(esc(chunk[m].word));
           }
         }
-        buf.writeln(
-            'Dialogue: 0,${ts(start)},${ts(end)},Pop,,0,0,0,,$line');
+        buf.writeln('Dialogue: 0,${ts(start)},${ts(end)},Pop,,0,0,0,,$line');
       }
     }
     return buf.toString();
@@ -362,16 +531,37 @@ class ClippingService {
     required List<CaptionSegment> segments,
     required ClipMoment clip,
     required int index,
+    String lang = 'en',
     void Function(double progress)? onProgress,
   }) async {
     final tmp = await getTemporaryDirectory();
     final stamp = DateTime.now().millisecondsSinceEpoch;
+    // Urdu captions use the bundled Nastaleeq font via fontsdir —
+    // the phone's Arial has no Urdu glyphs.
+    String? fontsDir;
+    var fontName = 'Arial';
+    if (lang == 'ur') {
+      fontName = 'JameelNooriNastaleeqKasheeda';
+      final dir = Directory('${tmp.path}/clip_fonts');
+      if (!await dir.exists()) await dir.create(recursive: true);
+      final fontFile = File('${dir.path}/$fontName.ttf');
+      if (!await fontFile.exists() || await fontFile.length() == 0) {
+        final data = await rootBundle.load(
+          'assets/fonts/JameelNooriNastaleeqKasheeda.ttf',
+        );
+        await fontFile.writeAsBytes(data.buffer.asUint8List());
+      }
+      fontsDir = dir.path;
+    }
     final assFile = File('${tmp.path}/clip_$stamp.ass');
     await assFile.writeAsString(
-        buildClipAss(segments: segments, clip: clip));
+      buildClipAss(segments: segments, clip: clip, fontName: fontName),
+    );
 
     final extDir = await getExternalStorageDirectory();
-    final downloads = Directory('${extDir?.path}/Download');
+    final base =
+        extDir?.path ?? (await getApplicationDocumentsDirectory()).path;
+    final downloads = Directory('$base/Download');
     if (!await downloads.exists()) {
       await downloads.create(recursive: true);
     }
@@ -381,19 +571,39 @@ class ClippingService {
         .replaceAll(':', r'\:')
         .replaceAll("'", r"\'");
 
-    final vf = "crop='min(iw,ih*9/16)':'min(ih,iw*16/9)',"
-        'scale=1080:1920,subtitles=$escapedAss';
+    final escapedFonts = fontsDir
+        ?.replaceAll(r'\', r'\\')
+        .replaceAll(':', r'\:')
+        .replaceAll("'", r"\'");
+    final vf =
+        "crop='min(iw,ih*9/16)':'min(ih,iw*16/9)',"
+        'scale=1080:1920,subtitles=$escapedAss'
+        '${escapedFonts == null ? '' : ':fontsdir=$escapedFonts'}';
     final session = await _exec(
       [
         '-y',
-        '-ss', clip.start.toStringAsFixed(3),
-        '-i', video.path,
-        '-t', clip.duration.toStringAsFixed(3),
-        '-vf', vf,
-        '-af', 'loudnorm=I=-14:TP=-1.5:LRA=11',
-        '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '23',
-        '-c:a', 'aac', '-b:a', '160k',
-        '-movflags', '+faststart',
+        '-ss',
+        clip.start.toStringAsFixed(3),
+        '-i',
+        video.path,
+        '-t',
+        clip.duration.toStringAsFixed(3),
+        '-vf',
+        vf,
+        '-af',
+        'loudnorm=I=-14:TP=-1.5:LRA=11',
+        '-c:v',
+        'libx264',
+        '-preset',
+        'veryfast',
+        '-crf',
+        '23',
+        '-c:a',
+        'aac',
+        '-b:a',
+        '160k',
+        '-movflags',
+        '+faststart',
         outPath,
       ],
       onProgress: onProgress,
@@ -401,10 +611,13 @@ class ClippingService {
     );
     if (!ReturnCode.isSuccess(await session.getReturnCode())) {
       final logs = await session.getAllLogsAsString() ?? '';
-      final tail =
-          logs.length > 500 ? logs.substring(logs.length - 500) : logs;
+      final tail = logs.length > 500 ? logs.substring(logs.length - 500) : logs;
       throw Exception('Clip render failed: $tail');
     }
-    return File(outPath);
+    final out = File(outPath);
+    if (!await out.exists() || await out.length() == 0) {
+      throw Exception('Clip render produced no file — please try again.');
+    }
+    return out;
   }
 }
