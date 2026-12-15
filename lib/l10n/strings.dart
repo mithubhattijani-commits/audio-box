@@ -19,6 +19,7 @@ class AppStrings {
     },
     'clipping_tool': {'en': 'Viral Clips (AI)', 'ur': 'وائرل کلپس (اے آئی)'},
     'animation_clips': {'en': 'Animation Clips', 'ur': 'اینیمیشن کلپس'},
+    'silence_cut': {'en': 'Silence-Cut', 'ur': 'سائلنس کٹ'},
     'caption_translation': {'en': 'Caption Translation', 'ur': 'کیپشن ترجمہ'},
     'audio_trimmer': {
       'en': 'Audio Trimmer + Joiner',
