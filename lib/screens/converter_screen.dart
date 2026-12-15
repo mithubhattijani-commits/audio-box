@@ -4,6 +4,8 @@ import 'dart:typed_data';
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 
+import '../widgets/tool_dashboard_header.dart';
+
 import '../models/audio_item.dart';
 import '../models/tts_voice.dart';
 import '../services/audio_convert_service.dart';
@@ -141,10 +143,8 @@ class _ConverterScreenState extends State<ConverterScreen> {
     final history = await AudioConvertService.loadHistory();
     if (!mounted) return;
     setState(() {
-      _wavCount =
-          widget.library.items.where((i) => i.ext == 'wav').length;
-      _mp3Count =
-          widget.library.items.where((i) => i.ext == 'mp3').length;
+      _wavCount = widget.library.items.where((i) => i.ext == 'wav').length;
+      _mp3Count = widget.library.items.where((i) => i.ext == 'mp3').length;
       _history = history;
     });
   }
@@ -158,21 +158,21 @@ class _ConverterScreenState extends State<ConverterScreen> {
   }
 
   ConvertOptions _currentOptions() => ConvertOptions(
-        format: _format,
-        bitrateKbps: _bitrate,
-        sampleRateHz: _sampleRate,
-        channels: _channels,
-        voiceId: _voiceId,
-        trimStartSec: _trimEnabled ? _trimStart : null,
-        trimEndSec: _trimEnabled ? _trimEnd : null,
-        speed: _speed,
-        volumeGain: _volume,
-        normalize: _normalize,
-        fadeInSec: _fadeIn,
-        fadeOutSec: _fadeOut,
-        title: _titleCtrl.text.trim(),
-        artist: _artistCtrl.text.trim(),
-      );
+    format: _format,
+    bitrateKbps: _bitrate,
+    sampleRateHz: _sampleRate,
+    channels: _channels,
+    voiceId: _voiceId,
+    trimStartSec: _trimEnabled ? _trimStart : null,
+    trimEndSec: _trimEnabled ? _trimEnd : null,
+    speed: _speed,
+    volumeGain: _volume,
+    normalize: _normalize,
+    fadeInSec: _fadeIn,
+    fadeOutSec: _fadeOut,
+    title: _titleCtrl.text.trim(),
+    artist: _artistCtrl.text.trim(),
+  );
 
   double get _trimDuration =>
       _queue.isEmpty ? 0 : (_queue.first.durationSec ?? 0);
@@ -187,12 +187,11 @@ class _ConverterScreenState extends State<ConverterScreen> {
         final item = entry.libraryItem;
         if (item == null || item.text.trim().isEmpty) continue;
         final voice = TtsVoice.byId(_voiceId);
-        total += TtsService.chunkText(item.text, voice).length *
+        total +=
+            TtsService.chunkText(item.text, voice).length *
             widget.coins.coinsPerMinute;
       } else {
-        total += AudioConvertService.costForDurationSec(
-          entry.durationSec,
-        );
+        total += AudioConvertService.costForDurationSec(entry.durationSec);
       }
     }
     return total;
@@ -264,8 +263,7 @@ class _ConverterScreenState extends State<ConverterScreen> {
   Future<void> _addFromLibrary() async {
     if (_converting) return;
     await widget.library.load();
-    final wavItems =
-        widget.library.items.where((i) => i.ext == 'wav').toList();
+    final wavItems = widget.library.items.where((i) => i.ext == 'wav').toList();
     if (!mounted) return;
     if (wavItems.isEmpty) {
       _setMessage('My Audio mein koi WAV file nahi hai.', error: true);
@@ -349,22 +347,19 @@ class _ConverterScreenState extends State<ConverterScreen> {
       // WAV while Edge returns MP3. The concat below is MP3-only, so
       // normalize any WAV part to MP3 first (rare path — Edge only
       // fails on specific short texts).
-      parts.add(gen.ext == 'wav'
-          ? await AudioConvertService.transcodeBytesToMp3(
-              gen.bytes,
-              gen.ext,
-            )
-          : gen.bytes);
+      parts.add(
+        gen.ext == 'wav'
+            ? await AudioConvertService.transcodeBytesToMp3(gen.bytes, gen.ext)
+            : gen.bytes,
+      );
     }
-    final mp3Bytes =
-        parts.length == 1 ? parts.first : concatMp3(parts);
+    final mp3Bytes = parts.length == 1 ? parts.first : concatMp3(parts);
     final dir = await AudioConvertService.convertedDir();
     final stamp = DateTime.now().millisecondsSinceEpoch;
     final tmp = File('${dir.path}/regen_tmp_$stamp.mp3');
     try {
       await tmp.writeAsBytes(mp3Bytes);
-      final tmpDuration =
-          await AudioConvertService.probeDurationSec(tmp);
+      final tmpDuration = await AudioConvertService.probeDurationSec(tmp);
       try {
         return await AudioConvertService.convertFile(
           input: tmp,
@@ -403,9 +398,7 @@ class _ConverterScreenState extends State<ConverterScreen> {
     if (_converting || _queue.isEmpty) return;
     if (_mode == 'regen') {
       final bad = _queue.where(
-        (e) =>
-            e.libraryItem == null ||
-            e.libraryItem!.text.trim().isEmpty,
+        (e) => e.libraryItem == null || e.libraryItem!.text.trim().isEmpty,
       );
       if (bad.isNotEmpty) {
         _setMessage(
@@ -457,19 +450,16 @@ class _ConverterScreenState extends State<ConverterScreen> {
           entryCost = (item == null || item.text.trim().isEmpty)
               ? 0
               : TtsService.chunkText(item.text, voice).length *
-                  widget.coins.coinsPerMinute;
+                    widget.coins.coinsPerMinute;
         } else {
-          entryCost = AudioConvertService.costForDurationSec(
-            entry.durationSec,
-          );
+          entryCost = AudioConvertService.costForDurationSec(entry.durationSec);
         }
         var entrySpent = false;
         if (entryCost > 0 && !widget.coins.canAfford(entryCost)) {
           if (!mounted) return;
           setState(() {
             entry.status = 'failed';
-            entry.error =
-                'Not enough coins — open the Coins tab to earn more.';
+            entry.error = 'Not enough coins — open the Coins tab to earn more.';
           });
           failed++;
           continue;
@@ -477,8 +467,7 @@ class _ConverterScreenState extends State<ConverterScreen> {
         if (entryCost > 0) {
           entrySpent = await widget.coins.spend(
             entryCost,
-            reason:
-                _mode == 'regen' ? 'audio_convert_regen' : 'audio_convert',
+            reason: _mode == 'regen' ? 'audio_convert_regen' : 'audio_convert',
           );
           if (!entrySpent) {
             if (!mounted) return;
@@ -508,8 +497,7 @@ class _ConverterScreenState extends State<ConverterScreen> {
               },
             );
           }
-          final updated =
-              await AudioConvertService.addToHistory(out);
+          final updated = await AudioConvertService.addToHistory(out);
           if (!mounted) return;
           setState(() {
             entry.status = 'done';
@@ -589,8 +577,7 @@ class _ConverterScreenState extends State<ConverterScreen> {
       );
       if (!widget.coins.canAfford(videoCost)) {
         setState(() {
-          _message =
-              'Not enough coins — open the Coins tab to earn more.';
+          _message = 'Not enough coins — open the Coins tab to earn more.';
           _messageIsError = true;
           _busy = false;
           _videoProgress = null;
@@ -603,8 +590,7 @@ class _ConverterScreenState extends State<ConverterScreen> {
       );
       if (!videoSpent) {
         setState(() {
-          _message =
-              'Not enough coins — open the Coins tab to earn more.';
+          _message = 'Not enough coins — open the Coins tab to earn more.';
           _messageIsError = true;
           _busy = false;
           _videoProgress = null;
@@ -612,8 +598,7 @@ class _ConverterScreenState extends State<ConverterScreen> {
         return;
       }
       spentCost = videoCost;
-      final result =
-          await AudioConvertService.extractAudioFromVideo(
+      final result = await AudioConvertService.extractAudioFromVideo(
         video: video,
         videoName: picked.name,
         options: _currentOptions(),
@@ -632,10 +617,7 @@ class _ConverterScreenState extends State<ConverterScreen> {
       });
     } catch (e) {
       if (spentCost > 0) {
-        await widget.coins.add(
-          spentCost,
-          reason: 'audio_convert_refund',
-        );
+        await widget.coins.add(spentCost, reason: 'audio_convert_refund');
       }
       if (mounted) {
         setState(() {
@@ -658,8 +640,7 @@ class _ConverterScreenState extends State<ConverterScreen> {
   }
 
   Future<void> _removeHistory(ConvertedFile file) async {
-    final updated =
-        await AudioConvertService.removeFromHistory(file.id);
+    final updated = await AudioConvertService.removeFromHistory(file.id);
     if (!mounted) return;
     setState(() {
       _history = updated;
@@ -708,23 +689,30 @@ class _ConverterScreenState extends State<ConverterScreen> {
 
   String _dateLabel(int ms) {
     const months = [
-      'Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun',
-      'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec',
+      'Jan',
+      'Feb',
+      'Mar',
+      'Apr',
+      'May',
+      'Jun',
+      'Jul',
+      'Aug',
+      'Sep',
+      'Oct',
+      'Nov',
+      'Dec',
     ];
     final dt = DateTime.fromMillisecondsSinceEpoch(ms);
     return '${dt.day} ${months[dt.month - 1]}';
   }
 
   Widget _sectionTitle(String text) => Padding(
-        padding: const EdgeInsets.only(top: 18, bottom: 8),
-        child: Text(
-          text,
-          style: const TextStyle(
-            fontWeight: FontWeight.bold,
-            fontSize: 16,
-          ),
-        ),
-      );
+    padding: const EdgeInsets.only(top: 18, bottom: 8),
+    child: Text(
+      text,
+      style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16),
+    ),
+  );
 
   Widget _choiceChips<T>({
     required List<T> values,
@@ -745,8 +733,7 @@ class _ConverterScreenState extends State<ConverterScreen> {
             backgroundColor: Colors.white,
             labelStyle: TextStyle(
               color: v == selected ? Colors.white : Colors.black87,
-              fontWeight:
-                  v == selected ? FontWeight.bold : FontWeight.normal,
+              fontWeight: v == selected ? FontWeight.bold : FontWeight.normal,
             ),
             side: BorderSide(
               color: v == selected ? _red : Colors.grey.shade300,
@@ -758,7 +745,6 @@ class _ConverterScreenState extends State<ConverterScreen> {
     if (!enabled) return Opacity(opacity: 0.45, child: chips);
     return chips;
   }
-
 
   Widget _toolPanel() {
     final tool = _openTool;
@@ -774,10 +760,7 @@ class _ConverterScreenState extends State<ConverterScreen> {
     };
     return Card(
       color: Colors.white,
-      child: Padding(
-        padding: const EdgeInsets.all(14),
-        child: body,
-      ),
+      child: Padding(padding: const EdgeInsets.all(14), child: body),
     );
   }
 
@@ -823,9 +806,9 @@ class _ConverterScreenState extends State<ConverterScreen> {
           activeColor: _red,
           onChanged: _trimEnabled
               ? (v) => setState(() {
-                    _trimStart = v.start;
-                    _trimEnd = v.end;
-                  })
+                  _trimStart = v.start;
+                  _trimEnd = v.end;
+                })
               : null,
         ),
         const Text(
@@ -838,156 +821,153 @@ class _ConverterScreenState extends State<ConverterScreen> {
   }
 
   Widget _speedPanel() => Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Text(
-            'Speed: ${_speed.toStringAsFixed(2)}×',
-            style: const TextStyle(fontWeight: FontWeight.bold),
-          ),
-          Slider(
-            value: _speed,
-            min: 0.5,
-            max: 2.0,
-            divisions: 30,
-            label: '${_speed.toStringAsFixed(2)}×',
-            activeColor: _red,
-            onChanged: (v) => setState(() => _speed = v),
-          ),
-          const Text(
-            '0.5× slow, 2× tez. Speed se pitch bhi badalti hai.',
-            style: TextStyle(color: Colors.grey, fontSize: 12),
-          ),
-        ],
-      );
+    crossAxisAlignment: CrossAxisAlignment.stretch,
+    children: [
+      Text(
+        'Speed: ${_speed.toStringAsFixed(2)}×',
+        style: const TextStyle(fontWeight: FontWeight.bold),
+      ),
+      Slider(
+        value: _speed,
+        min: 0.5,
+        max: 2.0,
+        divisions: 30,
+        label: '${_speed.toStringAsFixed(2)}×',
+        activeColor: _red,
+        onChanged: (v) => setState(() => _speed = v),
+      ),
+      const Text(
+        '0.5× slow, 2× tez. Speed se pitch bhi badalti hai.',
+        style: TextStyle(color: Colors.grey, fontSize: 12),
+      ),
+    ],
+  );
 
   Widget _volumePanel() => Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Text(
-            'Volume: ${_volume.toStringAsFixed(1)}×',
-            style: const TextStyle(fontWeight: FontWeight.bold),
-          ),
-          Slider(
-            value: _volume,
-            min: 0.5,
-            max: 2.0,
-            divisions: 15,
-            label: '${_volume.toStringAsFixed(1)}×',
-            activeColor: _red,
-            onChanged: _normalize
-                ? null
-                : (v) => setState(() => _volume = v),
-          ),
-          SwitchListTile(
-            title: const Text('Normalize (loudness standard)'),
-            subtitle: const Text('Halki awaz standard level tak le aayein'),
-            value: _normalize,
-            activeThumbColor: _red,
-            contentPadding: EdgeInsets.zero,
-            onChanged: (v) => setState(() => _normalize = v),
-          ),
-          const Text(
-            'Normalize on ho to volume slider band ho jata hai.',
-            style: TextStyle(color: Colors.grey, fontSize: 12),
-          ),
-        ],
-      );
+    crossAxisAlignment: CrossAxisAlignment.stretch,
+    children: [
+      Text(
+        'Volume: ${_volume.toStringAsFixed(1)}×',
+        style: const TextStyle(fontWeight: FontWeight.bold),
+      ),
+      Slider(
+        value: _volume,
+        min: 0.5,
+        max: 2.0,
+        divisions: 15,
+        label: '${_volume.toStringAsFixed(1)}×',
+        activeColor: _red,
+        onChanged: _normalize ? null : (v) => setState(() => _volume = v),
+      ),
+      SwitchListTile(
+        title: const Text('Normalize (loudness standard)'),
+        subtitle: const Text('Halki awaz standard level tak le aayein'),
+        value: _normalize,
+        activeThumbColor: _red,
+        contentPadding: EdgeInsets.zero,
+        onChanged: (v) => setState(() => _normalize = v),
+      ),
+      const Text(
+        'Normalize on ho to volume slider band ho jata hai.',
+        style: TextStyle(color: Colors.grey, fontSize: 12),
+      ),
+    ],
+  );
 
   Widget _videoPanel() => Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          const Text(
-            'MP4 video ki audio MP3 mein nikal lein — video stream '
-            'hata di jati hai.',
-          ),
-          const SizedBox(height: 10),
-          OutlinedButton.icon(
-            onPressed: _busy ? null : _pickVideoAndExtract,
-            icon: const Icon(Icons.play_arrow),
-            label: const Text('Pick MP4 video'),
-            style: OutlinedButton.styleFrom(
-              foregroundColor: _red,
-              side: const BorderSide(color: _red),
-            ),
-          ),
-          if (_busy && _videoProgress != null) ...[
-            const SizedBox(height: 10),
-            LinearProgressIndicator(
-              value: _videoProgress,
-              color: _red,
-              backgroundColor: Colors.grey.shade200,
-            ),
-          ],
-          const SizedBox(height: 8),
-          const Text(
-            'Video se audio nikalne se pehle 1 rewarded ad dikhega — '
-            'skip ki to extract nahi hoga, ad na mile to bhi chalega. '
-            'Extraction costs 10 coins per minute of video.',
-            style: TextStyle(color: Colors.grey, fontSize: 12),
-          ),
-        ],
-      );
+    crossAxisAlignment: CrossAxisAlignment.stretch,
+    children: [
+      const Text(
+        'MP4 video ki audio MP3 mein nikal lein — video stream '
+        'hata di jati hai.',
+      ),
+      const SizedBox(height: 10),
+      OutlinedButton.icon(
+        onPressed: _busy ? null : _pickVideoAndExtract,
+        icon: const Icon(Icons.play_arrow),
+        label: const Text('Pick MP4 video'),
+        style: OutlinedButton.styleFrom(
+          foregroundColor: _red,
+          side: const BorderSide(color: _red),
+        ),
+      ),
+      if (_busy && _videoProgress != null) ...[
+        const SizedBox(height: 10),
+        LinearProgressIndicator(
+          value: _videoProgress,
+          color: _red,
+          backgroundColor: Colors.grey.shade200,
+        ),
+      ],
+      const SizedBox(height: 8),
+      const Text(
+        'Video se audio nikalne se pehle 1 rewarded ad dikhega — '
+        'skip ki to extract nahi hoga, ad na mile to bhi chalega. '
+        'Extraction costs 10 coins per minute of video.',
+        style: TextStyle(color: Colors.grey, fontSize: 12),
+      ),
+    ],
+  );
 
   Widget _tagsPanel() => Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          const Text(
-            'Title / artist MP3 ki ID3 tags mein likhe jate hain.',
-          ),
-          const SizedBox(height: 10),
-          TextField(
-            controller: _titleCtrl,
-            decoration: const InputDecoration(labelText: 'Title'),
-          ),
-          const SizedBox(height: 10),
-          TextField(
-            controller: _artistCtrl,
-            decoration: const InputDecoration(labelText: 'Artist'),
-          ),
-        ],
-      );
+    crossAxisAlignment: CrossAxisAlignment.stretch,
+    children: [
+      const Text('Title / artist MP3 ki ID3 tags mein likhe jate hain.'),
+      const SizedBox(height: 10),
+      TextField(
+        controller: _titleCtrl,
+        decoration: const InputDecoration(labelText: 'Title'),
+      ),
+      const SizedBox(height: 10),
+      TextField(
+        controller: _artistCtrl,
+        decoration: const InputDecoration(labelText: 'Artist'),
+      ),
+    ],
+  );
 
   Widget _fadePanel() => Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Text(
-            'Fade in: ${_fadeIn.toStringAsFixed(1)}s',
-            style: const TextStyle(fontWeight: FontWeight.bold),
-          ),
-          Slider(
-            value: _fadeIn,
-            min: 0,
-            max: 5,
-            divisions: 10,
-            label: '${_fadeIn.toStringAsFixed(1)}s',
-            activeColor: _red,
-            onChanged: (v) => setState(() => _fadeIn = v),
-          ),
-          Text(
-            'Fade out: ${_fadeOut.toStringAsFixed(1)}s',
-            style: const TextStyle(fontWeight: FontWeight.bold),
-          ),
-          Slider(
-            value: _fadeOut,
-            min: 0,
-            max: 5,
-            divisions: 10,
-            label: '${_fadeOut.toStringAsFixed(1)}s',
-            activeColor: _red,
-            onChanged: (v) => setState(() => _fadeOut = v),
-          ),
-          const Text(
-            'Awaz halki se aaye aur halki se khatam ho.',
-            style: TextStyle(color: Colors.grey, fontSize: 12),
-          ),
-        ],
-      );
+    crossAxisAlignment: CrossAxisAlignment.stretch,
+    children: [
+      Text(
+        'Fade in: ${_fadeIn.toStringAsFixed(1)}s',
+        style: const TextStyle(fontWeight: FontWeight.bold),
+      ),
+      Slider(
+        value: _fadeIn,
+        min: 0,
+        max: 5,
+        divisions: 10,
+        label: '${_fadeIn.toStringAsFixed(1)}s',
+        activeColor: _red,
+        onChanged: (v) => setState(() => _fadeIn = v),
+      ),
+      Text(
+        'Fade out: ${_fadeOut.toStringAsFixed(1)}s',
+        style: const TextStyle(fontWeight: FontWeight.bold),
+      ),
+      Slider(
+        value: _fadeOut,
+        min: 0,
+        max: 5,
+        divisions: 10,
+        label: '${_fadeOut.toStringAsFixed(1)}s',
+        activeColor: _red,
+        onChanged: (v) => setState(() => _fadeOut = v),
+      ),
+      const Text(
+        'Awaz halki se aaye aur halki se khatam ho.',
+        style: TextStyle(color: Colors.grey, fontSize: 12),
+      ),
+    ],
+  );
 
   Widget _resultCard() {
     final result = _result;
     if (result == null) return const SizedBox.shrink();
-    final durationLabel =
-        result.durationSec > 0 ? _clock(result.durationSec) : '--:--';
+    final durationLabel = result.durationSec > 0
+        ? _clock(result.durationSec)
+        : '--:--';
     final channelsLabel = result.channels == 2 ? 'Stereo' : 'Mono';
     return Container(
       decoration: BoxDecoration(
@@ -1020,10 +1000,7 @@ class _ConverterScreenState extends State<ConverterScreen> {
             style: const TextStyle(color: Colors.black87, fontSize: 13),
           ),
           const SizedBox(height: 8),
-          AudioPlayerBar(
-            file: File(result.filePath),
-            title: result.fileName,
-          ),
+          AudioPlayerBar(file: File(result.filePath), title: result.fileName),
           const SizedBox(height: 8),
           ElevatedButton.icon(
             onPressed: () => _download(result),
@@ -1056,7 +1033,6 @@ class _ConverterScreenState extends State<ConverterScreen> {
       ),
     );
   }
-
 
   // ---- Bottom tool row (v1.0.14) ----
   //
@@ -1093,14 +1069,14 @@ class _ConverterScreenState extends State<ConverterScreen> {
   }
 
   String get _openToolTitle => switch (_openTool) {
-        'trim' => 'Trim audio',
-        'speed' => 'Speed 0.5–2×',
-        'volume' => 'Volume boost',
-        'video' => 'Video se audio',
-        'tags' => 'File tags',
-        'fade' => 'Fade in / out',
-        _ => '',
-      };
+    'trim' => 'Trim audio',
+    'speed' => 'Speed 0.5–2×',
+    'volume' => 'Volume boost',
+    'video' => 'Video se audio',
+    'tags' => 'File tags',
+    'fade' => 'Fade in / out',
+    _ => '',
+  };
 
   @override
   Widget build(BuildContext context) {
@@ -1110,443 +1086,445 @@ class _ConverterScreenState extends State<ConverterScreen> {
       appBar: AppBar(title: const Text('Audio Converter')),
       body: Column(
         children: [
+          const ToolDashboardHeader(
+            icon: Icons.swap_horiz,
+            title: 'Audio Converter',
+            subtitle: 'Format, voice aur quality khud select karen.',
+          ),
+          const SizedBox(height: 16),
           Expanded(
             child: SingleChildScrollView(
-        padding: const EdgeInsets.all(16),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            const Text(
-              'Convert audio files — format, voice aur quality khud '
-              'select karein.',
-            ),
-            const SizedBox(height: 12),
-            // Selected file card.
-            Card(
-              color: Colors.white,
-              child: Padding(
-                padding: const EdgeInsets.all(12),
-                child: Row(
-                  children: [
-                    Container(
-                      width: 48,
-                      height: 48,
-                      decoration: BoxDecoration(
-                        color: const Color(0xFFFDECEC),
-                        borderRadius: BorderRadius.circular(10),
-                      ),
-                      child: const Icon(
-                        Icons.music_note,
-                        color: _red,
-                      ),
-                    ),
-                    const SizedBox(width: 10),
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
+              padding: const EdgeInsets.all(16),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  const Text(
+                    'Convert audio files — format, voice aur quality khud '
+                    'select karein.',
+                  ),
+                  const SizedBox(height: 12),
+                  // Selected file card.
+                  Card(
+                    color: Colors.white,
+                    child: Padding(
+                      padding: const EdgeInsets.all(12),
+                      child: Row(
                         children: [
-                          Text(
-                            first?.name ?? 'No file selected',
-                            style: const TextStyle(
-                              fontWeight: FontWeight.bold,
+                          Container(
+                            width: 48,
+                            height: 48,
+                            decoration: BoxDecoration(
+                              color: const Color(0xFFFDECEC),
+                              borderRadius: BorderRadius.circular(10),
+                            ),
+                            child: const Icon(Icons.music_note, color: _red),
+                          ),
+                          const SizedBox(width: 10),
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  first?.name ?? 'No file selected',
+                                  style: const TextStyle(
+                                    fontWeight: FontWeight.bold,
+                                  ),
+                                ),
+                                Text(
+                                  first == null
+                                      ? 'Neeche se files add karein'
+                                      : '${first.name.split('.').last.toUpperCase()} • '
+                                            '${first.durationSec != null ? _clock(first.durationSec!) : '--:--'} • '
+                                            '${_sizeLabel(first.sizeBytes)}',
+                                  style: const TextStyle(
+                                    color: Colors.grey,
+                                    fontSize: 12,
+                                  ),
+                                ),
+                                Text(
+                                  'Saved files: $_wavCount WAV • $_mp3Count MP3',
+                                  style: const TextStyle(
+                                    color: Colors.grey,
+                                    fontSize: 12,
+                                  ),
+                                ),
+                              ],
                             ),
                           ),
-                          Text(
-                            first == null
-                                ? 'Neeche se files add karein'
-                                : '${first.name.split('.').last.toUpperCase()} • '
-                                    '${first.durationSec != null ? _clock(first.durationSec!) : '--:--'} • '
-                                    '${_sizeLabel(first.sizeBytes)}',
-                            style: const TextStyle(
-                              color: Colors.grey,
-                              fontSize: 12,
+                          OutlinedButton(
+                            onPressed: _converting
+                                ? null
+                                : () => _pickFiles(replace: true),
+                            style: OutlinedButton.styleFrom(
+                              foregroundColor: _red,
+                              side: const BorderSide(color: _red),
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 10,
+                                vertical: 8,
+                              ),
                             ),
-                          ),
-                          Text(
-                            'Saved files: $_wavCount WAV • $_mp3Count MP3',
-                            style: const TextStyle(
-                              color: Colors.grey,
-                              fontSize: 12,
-                            ),
+                            child: const Text('Change file'),
                           ),
                         ],
                       ),
                     ),
-                    OutlinedButton(
-                      onPressed: _converting
-                          ? null
-                          : () => _pickFiles(replace: true),
-                      style: OutlinedButton.styleFrom(
-                        foregroundColor: _red,
-                        side: const BorderSide(color: _red),
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 10,
-                          vertical: 8,
-                        ),
+                  ),
+                  // Mode.
+                  _sectionTitle('Mode'),
+                  SegmentedButton<String>(
+                    segments: const [
+                      ButtonSegment(
+                        value: 'convert',
+                        icon: Icon(Icons.transform),
+                        label: Text('Convert file'),
                       ),
-                      child: const Text('Change file'),
-                    ),
-                  ],
-                ),
-              ),
-            ),
-            // Mode.
-            _sectionTitle('Mode'),
-            SegmentedButton<String>(
-              segments: const [
-                ButtonSegment(
-                  value: 'convert',
-                  icon: Icon(Icons.transform),
-                  label: Text('Convert file'),
-                ),
-                ButtonSegment(
-                  value: 'regen',
-                  icon: Icon(Icons.record_voice_over),
-                  label: Text('Re-generate voice'),
-                ),
-              ],
-              selected: {_mode},
-              style: SegmentedButton.styleFrom(
-                selectedBackgroundColor: _red,
-                selectedForegroundColor: Colors.white,
-              ),
-              onSelectionChanged: _converting
-                  ? null
-                  : (s) => setState(() {
-                        _mode = s.first;
-                        _message = null;
-                      }),
-            ),
-            // Output format.
-            _sectionTitle('Output format'),
-            _choiceChips<ConvertFormat>(
-              values: ConvertFormat.values,
-              selected: _format,
-              label: (f) => f.label,
-              onTap: (f) => setState(() => _format = f),
-            ),
-            // Voice (Re-generate only).
-            _sectionTitle('Voice  (Re-generate mode mein)'),
-            _choiceChips<String>(
-              values: const ['asad', 'uzma'],
-              selected: _voiceId,
-              label: (v) => v == 'asad' ? 'Asad' : 'Uzma',
-              onTap: (v) => setState(() => _voiceId = v),
-              enabled: isRegen,
-            ),
-            const Padding(
-              padding: EdgeInsets.only(top: 6),
-              child: Text(
-                'Convert file mode mein original audio hi rehta hai — '
-                'awaz nahi badalti.',
-                style: TextStyle(color: Colors.grey, fontSize: 12),
-              ),
-            ),
-            // Quality.
-            _sectionTitle('Quality  (bitrate)'),
-            _choiceChips<int>(
-              values: const [128, 192, 320],
-              selected: _bitrate,
-              label: (b) => '$b kbps',
-              onTap: (b) => setState(() => _bitrate = b),
-            ),
-            // Sample rate.
-            _sectionTitle('Sample rate'),
-            _choiceChips<int>(
-              values: const [44100, 48000],
-              selected: _sampleRate,
-              label: (r) => r == 44100 ? '44.1 kHz' : '48 kHz',
-              onTap: (r) => setState(() => _sampleRate = r),
-            ),
-            // Channels.
-            _sectionTitle('Channels'),
-            _choiceChips<int>(
-              values: const [2, 1],
-              selected: _channels,
-              label: (c) => c == 2 ? 'Stereo' : 'Mono',
-              onTap: (c) => setState(() => _channels = c),
-            ),
-            // Batch queue.
-            _sectionTitle('Batch queue — ${_queue.length} files'),
-            Container(
-              key: _queueKey,
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  Row(
-                    children: [
-                      Expanded(
-                        child: OutlinedButton.icon(
-                          onPressed:
-                              _converting ? null : () => _pickFiles(),
-                          icon: const Icon(Icons.add),
-                          label: const Text('Add files'),
-                          style: OutlinedButton.styleFrom(
-                            foregroundColor: _red,
-                            side: const BorderSide(color: _red),
-                          ),
-                        ),
-                      ),
-                      const SizedBox(width: 8),
-                      Expanded(
-                        child: OutlinedButton.icon(
-                          onPressed:
-                              _converting ? null : _addFromLibrary,
-                          icon: const Icon(Icons.library_music),
-                          label: const Text('My Audio'),
-                          style: OutlinedButton.styleFrom(
-                            foregroundColor: _red,
-                            side: const BorderSide(color: _red),
-                          ),
-                        ),
+                      ButtonSegment(
+                        value: 'regen',
+                        icon: Icon(Icons.record_voice_over),
+                        label: Text('Re-generate voice'),
                       ),
                     ],
+                    selected: {_mode},
+                    style: SegmentedButton.styleFrom(
+                      selectedBackgroundColor: _red,
+                      selectedForegroundColor: Colors.white,
+                    ),
+                    onSelectionChanged: _converting
+                        ? null
+                        : (s) => setState(() {
+                            _mode = s.first;
+                            _message = null;
+                          }),
+                  ),
+                  // Output format.
+                  _sectionTitle('Output format'),
+                  _choiceChips<ConvertFormat>(
+                    values: ConvertFormat.values,
+                    selected: _format,
+                    label: (f) => f.label,
+                    onTap: (f) => setState(() => _format = f),
+                  ),
+                  // Voice (Re-generate only).
+                  _sectionTitle('Voice  (Re-generate mode mein)'),
+                  _choiceChips<String>(
+                    values: const ['asad', 'uzma'],
+                    selected: _voiceId,
+                    label: (v) => v == 'asad' ? 'Asad' : 'Uzma',
+                    onTap: (v) => setState(() => _voiceId = v),
+                    enabled: isRegen,
+                  ),
+                  const Padding(
+                    padding: EdgeInsets.only(top: 6),
+                    child: Text(
+                      'Convert file mode mein original audio hi rehta hai — '
+                      'awaz nahi badalti.',
+                      style: TextStyle(color: Colors.grey, fontSize: 12),
+                    ),
+                  ),
+                  // Quality.
+                  _sectionTitle('Quality  (bitrate)'),
+                  _choiceChips<int>(
+                    values: const [128, 192, 320],
+                    selected: _bitrate,
+                    label: (b) => '$b kbps',
+                    onTap: (b) => setState(() => _bitrate = b),
+                  ),
+                  // Sample rate.
+                  _sectionTitle('Sample rate'),
+                  _choiceChips<int>(
+                    values: const [44100, 48000],
+                    selected: _sampleRate,
+                    label: (r) => r == 44100 ? '44.1 kHz' : '48 kHz',
+                    onTap: (r) => setState(() => _sampleRate = r),
+                  ),
+                  // Channels.
+                  _sectionTitle('Channels'),
+                  _choiceChips<int>(
+                    values: const [2, 1],
+                    selected: _channels,
+                    label: (c) => c == 2 ? 'Stereo' : 'Mono',
+                    onTap: (c) => setState(() => _channels = c),
+                  ),
+                  // Batch queue.
+                  _sectionTitle('Batch queue — ${_queue.length} files'),
+                  Container(
+                    key: _queueKey,
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        Row(
+                          children: [
+                            Expanded(
+                              child: OutlinedButton.icon(
+                                onPressed: _converting
+                                    ? null
+                                    : () => _pickFiles(),
+                                icon: const Icon(Icons.add),
+                                label: const Text('Add files'),
+                                style: OutlinedButton.styleFrom(
+                                  foregroundColor: _red,
+                                  side: const BorderSide(color: _red),
+                                ),
+                              ),
+                            ),
+                            const SizedBox(width: 8),
+                            Expanded(
+                              child: OutlinedButton.icon(
+                                onPressed: _converting ? null : _addFromLibrary,
+                                icon: const Icon(Icons.library_music),
+                                label: const Text('My Audio'),
+                                style: OutlinedButton.styleFrom(
+                                  foregroundColor: _red,
+                                  side: const BorderSide(color: _red),
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                        const SizedBox(height: 8),
+                        if (_queue.isEmpty)
+                          const Card(
+                            color: Colors.white,
+                            child: Padding(
+                              padding: EdgeInsets.all(12),
+                              child: Text(
+                                'Abhi koi file nahi — audio files add karein, '
+                                'ya Re-generate ke liye My Audio se WAV chunein.',
+                                style: TextStyle(color: Colors.grey),
+                              ),
+                            ),
+                          ),
+                        for (final entry in _queue)
+                          Card(
+                            color: Colors.white,
+                            child: Padding(
+                              padding: const EdgeInsets.all(12),
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Row(
+                                    children: [
+                                      Icon(
+                                        entry.status == 'done'
+                                            ? Icons.check_circle
+                                            : entry.status == 'failed'
+                                            ? Icons.error
+                                            : Icons.audio_file,
+                                        color: entry.status == 'done'
+                                            ? _darkGreen
+                                            : entry.status == 'failed'
+                                            ? Colors.red
+                                            : Colors.grey,
+                                        size: 20,
+                                      ),
+                                      const SizedBox(width: 8),
+                                      Expanded(
+                                        child: Text(
+                                          '${entry.name}  →  .${_format.ext}',
+                                          style: const TextStyle(
+                                            fontWeight: FontWeight.w500,
+                                          ),
+                                        ),
+                                      ),
+                                      Text(
+                                        entry.status == 'done'
+                                            ? 'Done'
+                                            : entry.status == 'failed'
+                                            ? 'Failed'
+                                            : entry.status == 'running'
+                                            ? '${(entry.progress * 100).round()}%'
+                                            : 'Queued',
+                                        style: TextStyle(
+                                          color: entry.status == 'done'
+                                              ? _darkGreen
+                                              : entry.status == 'failed'
+                                              ? Colors.red
+                                              : _red,
+                                          fontWeight: FontWeight.bold,
+                                        ),
+                                      ),
+                                      IconButton(
+                                        icon: const Icon(Icons.close, size: 18),
+                                        tooltip: 'Remove',
+                                        onPressed: _converting
+                                            ? null
+                                            : () => setState(() {
+                                                _queue.remove(entry);
+                                                _syncTrimLocked();
+                                              }),
+                                      ),
+                                    ],
+                                  ),
+                                  if (entry.status == 'running')
+                                    Padding(
+                                      padding: const EdgeInsets.only(top: 8),
+                                      child: LinearProgressIndicator(
+                                        value: entry.progress > 0
+                                            ? entry.progress
+                                            : null,
+                                        color: _red,
+                                        backgroundColor: Colors.grey.shade200,
+                                      ),
+                                    ),
+                                  if (entry.status == 'failed' &&
+                                      entry.error != null)
+                                    Padding(
+                                      padding: const EdgeInsets.only(top: 6),
+                                      child: Text(
+                                        entry.error!,
+                                        style: const TextStyle(
+                                          color: Colors.red,
+                                          fontSize: 12,
+                                        ),
+                                      ),
+                                    ),
+                                ],
+                              ),
+                            ),
+                          ),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(height: 14),
+                  ElevatedButton.icon(
+                    onPressed: (_converting || _queue.isEmpty)
+                        ? null
+                        : _convertAll,
+                    icon: _converting
+                        ? const SizedBox(
+                            width: 18,
+                            height: 18,
+                            child: CircularProgressIndicator(
+                              strokeWidth: 2,
+                              color: Colors.white,
+                            ),
+                          )
+                        : const Icon(Icons.swap_horiz),
+                    label: Text(
+                      _converting
+                          ? 'Converting…'
+                          : 'Convert — ${_queue.length} file${_queue.length == 1 ? '' : 's'} ($_totalCost coins)',
+                      style: const TextStyle(fontSize: 17),
+                    ),
+                    style: ElevatedButton.styleFrom(
+                      backgroundColor: _red,
+                      foregroundColor: Colors.white,
+                      padding: const EdgeInsets.symmetric(vertical: 16),
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(12),
+                      ),
+                    ),
+                  ),
+                  if (_queue.length > 1)
+                    const Padding(
+                      padding: EdgeInsets.only(top: 6),
+                      child: Text(
+                        'Batch convert se pehle 1 rewarded ad dikhega — '
+                        'skip ki to convert nahi hoga, ad na mile to bhi '
+                        'chalega.',
+                        style: TextStyle(color: Colors.grey, fontSize: 12),
+                        textAlign: TextAlign.center,
+                      ),
+                    ),
+                  if (_message != null)
+                    Padding(
+                      padding: const EdgeInsets.only(top: 12),
+                      child: Text(
+                        _message!,
+                        style: TextStyle(
+                          color: _messageIsError ? Colors.red : _darkGreen,
+                        ),
+                      ),
+                    ),
+                  const SizedBox(height: 14),
+                  _resultCard(),
+                  const SizedBox(height: 12),
+                  const Text(
+                    'Converted files ki history neeche — dobara download '
+                    'kabhi bhi.',
+                    style: TextStyle(color: Colors.grey),
+                  ),
+                  // History.
+                  _sectionTitle('Converted files — history'),
+                  Container(
+                    key: _historyKey,
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        if (_history.isEmpty)
+                          const Card(
+                            color: Colors.white,
+                            child: Padding(
+                              padding: EdgeInsets.all(12),
+                              child: Text(
+                                'Abhi koi converted file nahi hai.',
+                                style: TextStyle(color: Colors.grey),
+                              ),
+                            ),
+                          ),
+                        for (final item in _history)
+                          Card(
+                            color: Colors.white,
+                            child: ListTile(
+                              leading: const Icon(
+                                Icons.music_note,
+                                color: _red,
+                              ),
+                              title: Text(item.fileName),
+                              subtitle: Text(
+                                '${item.format.toUpperCase()} • '
+                                '${item.bitrateLabel} • '
+                                '${_dateLabel(item.createdAtMs)}'
+                                '${item.adUnlocked ? ' • ad watched' : ''}',
+                              ),
+                              trailing: Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  TextButton(
+                                    onPressed: () => _download(item),
+                                    style: TextButton.styleFrom(
+                                      foregroundColor: _red,
+                                    ),
+                                    child: const Text('Download'),
+                                  ),
+                                  IconButton(
+                                    icon: const Icon(Icons.delete, size: 20),
+                                    tooltip: 'Delete',
+                                    onPressed: () => _removeHistory(item),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ),
+                      ],
+                    ),
+                  ),
+                  const Padding(
+                    padding: EdgeInsets.only(top: 12),
+                    child: Text(
+                      'Download pehle 1 rewarded ad dekhein — skip ki to file '
+                      'save nahi hogi.',
+                      style: TextStyle(color: Colors.grey),
+                      textAlign: TextAlign.center,
+                    ),
+                  ),
+                  const SizedBox(height: 16),
+                  const Text(
+                    'Kul 14 cheezein — 6 manual options + 8 extra tools.',
+                    style: TextStyle(fontWeight: FontWeight.bold),
+                    textAlign: TextAlign.center,
+                  ),
+                  const Text(
+                    'Real format conversion (MP3 ↔ WAV, bina dobara bolay) '
+                    'ffmpeg se hoti hai — APK ~30 MB barhega. Re-generate '
+                    '(Asad/Uzma) abhi bhi hai.',
+                    style: TextStyle(color: Colors.grey, fontSize: 12),
+                    textAlign: TextAlign.center,
                   ),
                   const SizedBox(height: 8),
-                  if (_queue.isEmpty)
-                    const Card(
-                      color: Colors.white,
-                      child: Padding(
-                        padding: EdgeInsets.all(12),
-                        child: Text(
-                          'Abhi koi file nahi — audio files add karein, '
-                          'ya Re-generate ke liye My Audio se WAV chunein.',
-                          style: TextStyle(color: Colors.grey),
-                        ),
-                      ),
-                    ),
-                  for (final entry in _queue)
-                    Card(
-                      color: Colors.white,
-                      child: Padding(
-                        padding: const EdgeInsets.all(12),
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Row(
-                              children: [
-                                Icon(
-                                  entry.status == 'done'
-                                      ? Icons.check_circle
-                                      : entry.status == 'failed'
-                                          ? Icons.error
-                                          : Icons.audio_file,
-                                  color: entry.status == 'done'
-                                      ? _darkGreen
-                                      : entry.status == 'failed'
-                                          ? Colors.red
-                                          : Colors.grey,
-                                  size: 20,
-                                ),
-                                const SizedBox(width: 8),
-                                Expanded(
-                                  child: Text(
-                                    '${entry.name}  →  .${_format.ext}',
-                                    style: const TextStyle(
-                                      fontWeight: FontWeight.w500,
-                                    ),
-                                  ),
-                                ),
-                                Text(
-                                  entry.status == 'done'
-                                      ? 'Done'
-                                      : entry.status == 'failed'
-                                          ? 'Failed'
-                                          : entry.status == 'running'
-                                              ? '${(entry.progress * 100).round()}%'
-                                              : 'Queued',
-                                  style: TextStyle(
-                                    color: entry.status == 'done'
-                                        ? _darkGreen
-                                        : entry.status == 'failed'
-                                            ? Colors.red
-                                            : _red,
-                                    fontWeight: FontWeight.bold,
-                                  ),
-                                ),
-                                IconButton(
-                                  icon: const Icon(Icons.close, size: 18),
-                                  tooltip: 'Remove',
-                                  onPressed: _converting
-                                      ? null
-                                      : () => setState(() {
-                                            _queue.remove(entry);
-                                            _syncTrimLocked();
-                                          }),
-                                ),
-                              ],
-                            ),
-                            if (entry.status == 'running')
-                              Padding(
-                                padding:
-                                    const EdgeInsets.only(top: 8),
-                                child: LinearProgressIndicator(
-                                  value: entry.progress > 0
-                                      ? entry.progress
-                                      : null,
-                                  color: _red,
-                                  backgroundColor: Colors.grey.shade200,
-                                ),
-                              ),
-                            if (entry.status == 'failed' &&
-                                entry.error != null)
-                              Padding(
-                                padding:
-                                    const EdgeInsets.only(top: 6),
-                                child: Text(
-                                  entry.error!,
-                                  style: const TextStyle(
-                                    color: Colors.red,
-                                    fontSize: 12,
-                                  ),
-                                ),
-                              ),
-                          ],
-                        ),
-                      ),
-                    ),
                 ],
               ),
             ),
-            const SizedBox(height: 14),
-            ElevatedButton.icon(
-              onPressed:
-                  (_converting || _queue.isEmpty) ? null : _convertAll,
-              icon: _converting
-                  ? const SizedBox(
-                      width: 18,
-                      height: 18,
-                      child: CircularProgressIndicator(
-                        strokeWidth: 2,
-                        color: Colors.white,
-                      ),
-                    )
-                  : const Icon(Icons.swap_horiz),
-              label: Text(
-                _converting
-                    ? 'Converting…'
-                    : 'Convert — ${_queue.length} file${_queue.length == 1 ? '' : 's'} ($_totalCost coins)',
-                style: const TextStyle(fontSize: 17),
-              ),
-              style: ElevatedButton.styleFrom(
-                backgroundColor: _red,
-                foregroundColor: Colors.white,
-                padding: const EdgeInsets.symmetric(vertical: 16),
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(12),
-                ),
-              ),
-            ),
-            if (_queue.length > 1)
-              const Padding(
-                padding: EdgeInsets.only(top: 6),
-                child: Text(
-                  'Batch convert se pehle 1 rewarded ad dikhega — '
-                  'skip ki to convert nahi hoga, ad na mile to bhi '
-                  'chalega.',
-                  style: TextStyle(color: Colors.grey, fontSize: 12),
-                  textAlign: TextAlign.center,
-                ),
-              ),
-            if (_message != null)
-              Padding(
-                padding: const EdgeInsets.only(top: 12),
-                child: Text(
-                  _message!,
-                  style: TextStyle(
-                    color: _messageIsError ? Colors.red : _darkGreen,
-                  ),
-                ),
-              ),
-            const SizedBox(height: 14),
-            _resultCard(),
-            const SizedBox(height: 12),
-            const Text(
-              'Converted files ki history neeche — dobara download '
-              'kabhi bhi.',
-              style: TextStyle(color: Colors.grey),
-            ),
-            // History.
-            _sectionTitle('Converted files — history'),
-            Container(
-              key: _historyKey,
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  if (_history.isEmpty)
-                    const Card(
-                      color: Colors.white,
-                      child: Padding(
-                        padding: EdgeInsets.all(12),
-                        child: Text(
-                          'Abhi koi converted file nahi hai.',
-                          style: TextStyle(color: Colors.grey),
-                        ),
-                      ),
-                    ),
-                  for (final item in _history)
-                    Card(
-                      color: Colors.white,
-                      child: ListTile(
-                        leading: const Icon(
-                          Icons.music_note,
-                          color: _red,
-                        ),
-                        title: Text(item.fileName),
-                        subtitle: Text(
-                          '${item.format.toUpperCase()} • '
-                          '${item.bitrateLabel} • '
-                          '${_dateLabel(item.createdAtMs)}'
-                          '${item.adUnlocked ? ' • ad watched' : ''}',
-                        ),
-                        trailing: Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            TextButton(
-                              onPressed: () => _download(item),
-                              style: TextButton.styleFrom(
-                                foregroundColor: _red,
-                              ),
-                              child: const Text('Download'),
-                            ),
-                            IconButton(
-                              icon: const Icon(Icons.delete, size: 20),
-                              tooltip: 'Delete',
-                              onPressed: () => _removeHistory(item),
-                            ),
-                          ],
-                        ),
-                      ),
-                    ),
-                ],
-              ),
-            ),
-            const Padding(
-              padding: EdgeInsets.only(top: 12),
-              child: Text(
-                'Download pehle 1 rewarded ad dekhein — skip ki to file '
-                'save nahi hogi.',
-                style: TextStyle(color: Colors.grey),
-                textAlign: TextAlign.center,
-              ),
-            ),
-            const SizedBox(height: 16),
-            const Text(
-              'Kul 14 cheezein — 6 manual options + 8 extra tools.',
-              style: TextStyle(fontWeight: FontWeight.bold),
-              textAlign: TextAlign.center,
-            ),
-            const Text(
-              'Real format conversion (MP3 ↔ WAV, bina dobara bolay) '
-              'ffmpeg se hoti hai — APK ~30 MB barhega. Re-generate '
-              '(Asad/Uzma) abhi bhi hai.',
-              style: TextStyle(color: Colors.grey, fontSize: 12),
-              textAlign: TextAlign.center,
-            ),
-            const SizedBox(height: 8),
-          ],
-            ),
-          ),
           ),
           // Tool panel slot (v1.0.14): fixed keyboard-aware height
           // above the tool row; the panel scrolls internally.
@@ -1556,9 +1534,7 @@ class _ConverterScreenState extends State<ConverterScreen> {
               child: Container(
                 decoration: BoxDecoration(
                   color: Theme.of(context).cardColor,
-                  border: Border(
-                    top: BorderSide(color: Colors.grey.shade300),
-                  ),
+                  border: Border(top: BorderSide(color: Colors.grey.shade300)),
                 ),
                 child: Column(
                   children: [
@@ -1568,8 +1544,7 @@ class _ConverterScreenState extends State<ConverterScreen> {
                     ),
                     Expanded(
                       child: SingleChildScrollView(
-                        padding:
-                            const EdgeInsets.fromLTRB(16, 0, 16, 12),
+                        padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
                         child: _toolPanel(),
                       ),
                     ),
