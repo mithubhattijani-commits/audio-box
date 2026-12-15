@@ -6,6 +6,9 @@ import 'dart:typed_data';
 import 'package:audioplayers/audioplayers.dart';
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
+
+import '../widgets/tool_dashboard_header.dart';
+
 import 'package:path_provider/path_provider.dart';
 
 import '../models/audio_item.dart';
@@ -1333,6 +1336,12 @@ class _TtsScreenState extends State<TtsScreen> with WidgetsBindingObserver {
       appBar: AppBar(title: const Text('TTS Studio')),
       body: Column(
         children: [
+          const ToolDashboardHeader(
+            icon: Icons.record_voice_over,
+            title: 'TTS Studio',
+            subtitle: 'Text likhen, Urdu awaz banayen — Gemini, Edge aur offline Kokoro voices.',
+          ),
+          const SizedBox(height: 16),
           Expanded(
             child: SingleChildScrollView(
               padding: const EdgeInsets.all(16),
