@@ -1,5 +1,6 @@
 import 'package:audio_box/services/caption_service.dart';
 import 'package:audio_box/services/clipping_service.dart';
+import 'package:audio_box/services/viral_video_planner.dart' as vp;
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
@@ -202,5 +203,172 @@ void main() {
     );
     // hello 0.5 par khatam, event 0.8 tak (+0.3) rehna chahiye.
     expect(ass, contains('0:00:00.00,0:00:00.80'));
+  });
+
+  // ---- v1.0.27 viral planner integration ----
+
+  ClipMoment moment(double s, double e, int score) => ClipMoment(
+    start: s,
+    end: e,
+    title: 't$s',
+    hook: '',
+    score: score,
+    reason: 'r$s',
+  );
+
+  test('rescore: hook upar, dead-air neeche, overlap dedupe', () {
+    final segs = [
+      const CaptionSegment(start: 0, end: 5, text: 'کیوں یہ راز مفت ہے؟'),
+      const CaptionSegment(start: 100, end: 105, text: 'aam baat cheet'),
+    ];
+    final out = ClippingService.rescoreClips(
+      [moment(0, 30, 50), moment(2, 32, 50), moment(100, 130, 50)],
+      segs,
+      silences: const [vp.Silence(105, 115)],
+      count: 10,
+    );
+    // 0-30 aur 2-32 overlap (IoU zyada) — ek hi bachega.
+    expect(out.length, 2);
+    expect(out.first.start, 0);
+    expect(out.first.score, greaterThan(50)); // hook bonus
+    expect(out.first.reason, 'r0.0'); // purana reason barqarar
+    expect(out.last.start, 100);
+    expect(out.last.score, lessThan(50)); // dead-air penalty
+  });
+
+  test('snap silence kinare par bhi, start hook lafz na kate', () {
+    final segs = [
+      const CaptionSegment(start: 10, end: 20, text: 'a'),
+      const CaptionSegment(start: 20, end: 32, text: 'b'),
+    ];
+    final out = ClippingService.snapClipsToSegments(
+      [moment(10.8, 31.2, 50)],
+      segs,
+      silences: const [vp.Silence(31.4, 33)],
+    );
+    expect(out.first.start, 10);
+    expect(out.first.end, 31.4); // khamoshi shuru = jumla khatam
+  });
+
+  test('silence keeps + caption remap nayi timeline par', () {
+    const clip = ClipMoment(
+      start: 0,
+      end: 30,
+      title: 't',
+      hook: 'HOOK!',
+      score: 90,
+      reason: '',
+    );
+    final segs = [
+      const CaptionSegment(
+        start: 0,
+        end: 11,
+        text: 'hello world',
+        words: [
+          CaptionWord(word: 'hello', start: 0, end: 1),
+          CaptionWord(word: 'world', start: 10, end: 11),
+        ],
+      ),
+    ];
+    final keeps = ClippingService.silenceKeepsForClip(
+      clip: clip,
+      segments: segs,
+      silences: const [vp.Silence(2, 9)],
+    );
+    expect(keeps.length, 2);
+    expect(vp.keptDuration(keeps), closeTo(23.24, 0.01));
+    final ass = ClippingService.buildRemappedClipAss(
+      segments: segs,
+      clip: clip,
+      keeps: keeps,
+    );
+    // world 10s par tha, 6.76s khamoshi katne ke baad 3.24s par.
+    expect(ass, contains('0:00:03.24'));
+    expect(ass, contains('HOOK!'));
+    expect(ass, contains(r'\c&H00FFFF&'));
+  });
+
+  test('keeps fallback: poora khamosh ya alfaaz katte hon to purana clip', () {
+    const clip = ClipMoment(
+      start: 0,
+      end: 30,
+      title: 't',
+      hook: '',
+      score: 90,
+      reason: '',
+    );
+    final segs = [
+      const CaptionSegment(
+        start: 5,
+        end: 7,
+        text: 'hello world',
+        words: [
+          CaptionWord(word: 'hello', start: 5, end: 6),
+          CaptionWord(word: 'world', start: 6, end: 7),
+        ],
+      ),
+    ];
+    final allSilent = ClippingService.silenceKeepsForClip(
+      clip: clip,
+      segments: segs,
+      silences: const [vp.Silence(0, 30)],
+    );
+    expect(allSilent.length, 1);
+    expect(allSilent.single.start, 0);
+    expect(allSilent.single.end, 30);
+    // Threshold dheemi awaaz kha gaya (alfaaz kat rahe hain).
+    final eatsWords = ClippingService.silenceKeepsForClip(
+      clip: clip,
+      segments: segs,
+      silences: const [vp.Silence(4, 20)],
+    );
+    expect(eatsWords.length, 1);
+    expect(eatsWords.single.end, 30);
+    // Khamoshi naap hi na mili ho to bhi purana clip.
+    final none = ClippingService.silenceKeepsForClip(
+      clip: clip,
+      segments: segs,
+      silences: const [],
+    );
+    expect(none.length, 1);
+  });
+
+  test('silence-cut render args: concat, captions, loudnorm, fade', () {
+    final args = ClippingService.buildSilenceCutRenderArgs(
+      inputPath: '/tmp/in.mp4',
+      outputPath: '/tmp/out.mp4',
+      clip: moment(0, 30, 90),
+      keeps: const [vp.KeepSegment(0, 10), vp.KeepSegment(12, 30)],
+      assPath: '/tmp/c.ass',
+      fontsDir: '/tmp/fonts',
+      measured: const {
+        'input_i': '-23.50',
+        'input_tp': '-3.10',
+        'input_lra': '7.20',
+        'input_thresh': '-34.00',
+        'target_offset': '0.40',
+      },
+    );
+    final joined = args.join(' ');
+    expect(joined, contains('concat=n=2:v=1:a=1'));
+    expect(joined, contains('subtitles=/tmp/c.ass:fontsdir=/tmp/fonts'));
+    expect(joined, contains('scale=1080:1920:flags=lanczos'));
+    expect(joined, contains('measured_I=-23.50'));
+    // Kept duration 28s, fade-out 27.85 par (percent bhi isi par).
+    expect(joined, contains('afade=t=out:st=27.850'));
+    expect(joined, contains('+faststart'));
+  });
+
+  test('thumbnail args hook lamhay ka 360x640 frame', () {
+    final args = ClippingService.buildThumbnailArgs(
+      inputPath: '/tmp/in.mp4',
+      outputPath: '/tmp/t.jpg',
+      clip: moment(5, 35, 90),
+    );
+    final joined = args.join(' ');
+    expect(joined, contains('-ss 5.800'));
+    expect(joined, contains('-frames:v 1'));
+    expect(joined, contains('scale=360:640:flags=lanczos'));
+    expect(args.last, '/tmp/t.jpg');
   });
 }

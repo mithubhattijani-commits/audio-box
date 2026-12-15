@@ -18,6 +18,7 @@ import 'caption_generator_screen.dart';
 import 'caption_translator_screen.dart';
 import 'clipping_screen.dart';
 import 'converter_screen.dart';
+import 'pdf_tools_screen.dart';
 import 'silence_cut_screen.dart';
 import 'speech_writer_screen.dart';
 import 'video_caption_maker_screen.dart';
@@ -89,6 +90,13 @@ class HomeScreen extends StatelessWidget {
           MaterialPageRoute(
             builder: (_) => SilenceCutScreen(coins: coins, locale: locale),
           ),
+        ),
+      ),
+      _Tool(
+        icon: Icons.picture_as_pdf,
+        label: 'PDF Tools',
+        onTap: () => Navigator.of(context).push(
+          MaterialPageRoute(builder: (_) => PdfToolsScreen(coins: coins)),
         ),
       ),
       _Tool(

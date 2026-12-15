@@ -1,5 +1,6 @@
 import 'dart:typed_data';
 
+import 'package:audio_box/services/caption_segmenter.dart';
 import 'package:audio_box/services/caption_service.dart';
 import 'package:audio_box/services/caption_styles.dart';
 import 'package:audio_box/services/fastconformer_service.dart';
@@ -77,7 +78,11 @@ void main() {
       for (final s in segments) {
         expect(s.end, greaterThan(s.start));
         expect(s.text, s.words.map((x) => x.word).join(' '));
-        expect(s.words.length, lessThanOrEqualTo(7));
+        // v1.0.27 segmenter: phrase-aware lines, up to 9 words.
+        expect(
+          s.words.length,
+          lessThanOrEqualTo(CaptionSegmenter.maxWordsPerLine),
+        );
       }
       // Monotonic, non-overlapping lines.
       for (var i = 1; i < segments.length; i++) {

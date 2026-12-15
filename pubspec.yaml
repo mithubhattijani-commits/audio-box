@@ -2,7 +2,7 @@ name: audio_box
 description: "Magic Box From Jaani — text-to-speech studio by Nigraan TV. Type text, get audio (Gemini + Edge voices), earn coins by watching Unity rewarded ads."
 publish_to: 'none'
 
-version: 1.0.26+27
+version: 1.0.27+28
 
 environment:
   sdk: ^3.13.7
@@ -48,6 +48,7 @@ dependencies:
   # :file_picker:checkReleaseAarMetadata. video_player 2.10.x
   # is the verified-stable line (2.14.x is current as of Nov 2026).
   file_picker: ^13.0.0
+  pdfx: ^2.9.2
   video_player: ^2.10.1
   # Caption translation (v1.0.8, free): on-device Urdu↔English
   # translation via ML Kit — no server, no paid API, no keys. The

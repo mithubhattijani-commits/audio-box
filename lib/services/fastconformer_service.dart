@@ -37,6 +37,7 @@ import 'dart:typed_data';
 
 import 'package:transcribe_cpp/transcribe_cpp.dart';
 
+import 'caption_segmenter.dart';
 import 'caption_service.dart';
 import 'wav_utils.dart';
 
@@ -295,60 +296,33 @@ class FastConformerService {
     return best;
   }
 
-  /// Splits timed words into caption lines. The model emits one
-  /// segment per clip, so lines break on: a silence gap > 0.7 s,
-  /// sentence-ending punctuation, 7 words, 4.5 s, or ~42 chars —
-  /// whichever comes first. Long word spans (the model sometimes
-  /// stretches a word across silence) are clamped to the next
-  /// word's start and to 2 s. Every input word appears exactly
-  /// once, in order, in the output segments.
+  /// Splits timed words into caption lines via [CaptionSegmenter]
+  /// (v1.0.27): phrase-aware breaks (sentence/clause punctuation,
+  /// clause-start words, silence) instead of the old hard cut at
+  /// 7 words / 42 chars / 4.5 s, reading-speed display ends
+  /// (~17 chars/sec, min 1.0 s, extended into silence only),
+  /// orphan-line merge, and chunk-boundary duplicate removal.
+  /// Word timings inside each segment stay the real spoken ones;
+  /// only the segment end may extend past the last word for
+  /// readability. Same adapter shape works for Whisper word
+  /// timings when that path is wired to it.
   static List<CaptionSegment> wordsToSegments(List<CaptionWord> input) {
-    final words = <CaptionWord>[];
-    for (var i = 0; i < input.length; i++) {
-      final w = input[i];
-      final text = w.word.trim();
-      if (text.isEmpty) continue;
-      var end = w.end;
-      if (i + 1 < input.length && end > input[i + 1].start) {
-        end = input[i + 1].start;
-      }
-      end = math.min(end, w.start + 2.0);
-      if (end <= w.start) end = w.start + 0.08;
-      words.add(CaptionWord(word: text, start: w.start, end: end));
-    }
-    if (words.isEmpty) return const [];
-
-    final segments = <CaptionSegment>[];
-    var line = <CaptionWord>[];
-    void flush() {
-      if (line.isEmpty) return;
-      segments.add(
-        CaptionSegment(
-          start: line.first.start,
-          end: math.max(line.last.end, line.first.start + 0.08),
-          text: line.map((w) => w.word).join(' '),
-          words: List.unmodifiable(line),
-        ),
-      );
-      line = <CaptionWord>[];
-    }
-
-    for (var i = 0; i < words.length; i++) {
-      final w = words[i];
-      if (line.isNotEmpty) {
-        final gap = w.start - line.last.end;
-        final lineChars = line.fold<int>(0, (a, x) => a + x.word.length + 1);
-        if (gap > 0.7 ||
-            line.length >= 7 ||
-            w.end - line.first.start > 4.5 ||
-            lineChars + w.word.length > 42) {
-          flush();
-        }
-      }
-      line.add(w);
-      if (RegExp(r'[۔؟!.]$').hasMatch(w.word)) flush();
-    }
-    flush();
-    return segments;
+    final lines = CaptionSegmenter.segment(
+      input.map((w) => TimedWord(w.word, w.start, w.end)).toList(),
+    );
+    return lines
+        .map(
+          (l) => CaptionSegment(
+            start: l.start,
+            end: l.end,
+            text: l.text,
+            words: l.words
+                .map(
+                  (w) => CaptionWord(word: w.word, start: w.start, end: w.end),
+                )
+                .toList(),
+          ),
+        )
+        .toList();
   }
 }

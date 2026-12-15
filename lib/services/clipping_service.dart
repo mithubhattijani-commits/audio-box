@@ -14,6 +14,8 @@ import 'caption_service.dart';
 import 'coins_service.dart';
 import 'gallery_saver.dart';
 import 'remote_config_service.dart';
+import 'silence_segment_logic.dart' show parseSilenceDetectLog;
+import 'viral_video_planner.dart' as vp;
 
 /// One viral moment picked from the transcript.
 class ClipMoment {
@@ -257,10 +259,25 @@ class ClippingService {
       );
       aiPicked = false;
     }
-    // Clip shuru/khatam jumlay ke beech mein na kate — qareebi
-    // segment boundary par snap, phir dobara validate.
+    // v1.0.27 viral behtari (planner): tartib snap pehle, phir
+    // rescore (hook + dead-air; scene/energy abhi naapay nahi —
+    // scene decode lambi video par sust hai, khali list par bhi
+    // scoring chalta hai), aakhir mein dobara validate taake
+    // 8–60s / overlap / count ki purani hadood barqarar rahen.
+    // Silence naap best-effort hai: fail ho to khali list, clips
+    // puranay tareeqay se hi bante hain — coins/refund na toote.
+    final silences = clips.isEmpty
+        ? const <vp.Silence>[]
+        : await _detectSilences(video, totalSeconds: total);
+    final snapped = snapClipsToSegments(clips, segments, silences: silences);
+    final rescored = rescoreClips(
+      snapped,
+      segments,
+      silences: silences,
+      count: count,
+    );
     clips = validateClips(
-      snapClipsToSegments(clips, segments),
+      rescored.isEmpty ? snapped : rescored,
       totalSeconds: total,
       count: count,
     );
@@ -324,17 +341,32 @@ class ClippingService {
     return picked;
   }
 
+  static vp.ClipCandidate _candidateOf(ClipMoment c) => vp.ClipCandidate(
+    start: c.start,
+    end: c.end,
+    title: c.title,
+    hook: c.hook,
+    baseScore: c.score.toDouble(),
+  );
+
+  static List<vp.Segment> _plannerSegments(List<CaptionSegment> segments) => [
+    for (final s in segments) vp.Segment(s.start, s.end, s.text),
+  ];
+
   /// Snap clip start/end to the nearest transcript segment
-  /// boundary (within 1.5 s) so a clip never starts or ends
-  /// mid-sentence / mid-word. Start prefers a boundary at or
-  /// just before the picked start (first word stays whole);
-  /// end prefers a boundary at or just after the picked end.
+  /// boundary or silence edge (within 1.5 s, planner
+  /// [vp.snapCutPoints]) so a clip never starts or ends
+  /// mid-sentence / mid-word. Safety guard purana wala barqarar:
+  /// start picked start se 0.4 s se zyada aage nahi jata (pehla
+  /// hook lafz na kate) aur end 0.4 s se zyada peeche nahi aata;
+  /// aisi soorat mein purana segment-boundary snap lagta hai.
   static List<ClipMoment> snapClipsToSegments(
     List<ClipMoment> clips,
-    List<CaptionSegment> segments,
-  ) {
-    if (segments.isEmpty) return clips;
-    double snapStart(double t) {
+    List<CaptionSegment> segments, {
+    List<vp.Silence> silences = const [],
+  }) {
+    if (segments.isEmpty && silences.isEmpty) return clips;
+    double legacySnapStart(double t) {
       double? best;
       for (final s in segments) {
         final d = (s.start - t).abs();
@@ -345,7 +377,7 @@ class ClippingService {
       return best ?? t;
     }
 
-    double snapEnd(double t) {
+    double legacySnapEnd(double t) {
       double? best;
       for (final s in segments) {
         final d = (s.end - t).abs();
@@ -356,15 +388,69 @@ class ClippingService {
       return best ?? t;
     }
 
+    final plannerSegs = _plannerSegments(segments);
     return [
       for (final c in clips)
+        () {
+          final snapped = vp.snapCutPoints(
+            _candidateOf(c),
+            segments: plannerSegs,
+            silences: silences,
+            minSeconds: minClipSeconds.toDouble(),
+            maxSeconds: maxClipSeconds.toDouble(),
+          );
+          return ClipMoment(
+            start: snapped.start > c.start + 0.4
+                ? legacySnapStart(c.start)
+                : snapped.start,
+            end: snapped.end < c.end - 0.4 ? legacySnapEnd(c.end) : snapped.end,
+            title: c.title,
+            hook: c.hook,
+            score: c.score,
+            reason: c.reason,
+          );
+        }(),
+    ];
+  }
+
+  /// Planner rescore: AI/heuristic score + Urdu/Roman hook +
+  /// scene/energy (jab naapay hon) − dead-air − beech-jumla
+  /// start, IoU overlap dedupe. Title/hook/reason puranay hi
+  /// rehte hain, sirf score aur chunaav behtar hota hai. Caller
+  /// baad mein [validateClips] lazmi chalaye (purani hadood).
+  static List<ClipMoment> rescoreClips(
+    List<ClipMoment> clips,
+    List<CaptionSegment> segments, {
+    List<vp.Silence> silences = const [],
+    List<double> sceneCuts = const [],
+    List<vp.EnergySample> energy = const [],
+    int count = 10,
+  }) {
+    final scored = vp.rescoreCandidates(
+      [for (final c in clips) _candidateOf(c)],
+      segments: _plannerSegments(segments),
+      silences: silences,
+      sceneCuts: sceneCuts,
+      energy: energy,
+      count: count.clamp(1, maxClips),
+    );
+    // ClipMoment wapas: candidate se title/hook milte hain,
+    // reason asal clip se (start/end se match — snap ke baad
+    // yehi waqt candidate mein gaye thay).
+    return [
+      for (final s in scored)
         ClipMoment(
-          start: snapStart(c.start),
-          end: snapEnd(c.end),
-          title: c.title,
-          hook: c.hook,
-          score: c.score,
-          reason: c.reason,
+          start: s.clip.start,
+          end: s.clip.end,
+          title: s.clip.title,
+          hook: s.clip.hook,
+          score: s.totalScore.round().clamp(0, 100),
+          reason:
+              clips
+                  .where((c) => c.start == s.clip.start && c.end == s.clip.end)
+                  .map((c) => c.reason)
+                  .firstOrNull ??
+              '',
         ),
     ];
   }
@@ -553,27 +639,7 @@ class ClippingService {
     }
 
     // Flatten to timed words inside the clip window.
-    final words = <CaptionWord>[];
-    for (final seg in segments) {
-      if (seg.end <= clip.start || seg.start >= clip.end) continue;
-      if (seg.words.isNotEmpty) {
-        words.addAll(
-          seg.words.where((w) => w.end > clip.start && w.start < clip.end),
-        );
-      } else {
-        final parts = seg.text.split(RegExp(r'\s+'))
-          ..removeWhere((w) => w.isEmpty);
-        for (var i = 0; i < parts.length; i++) {
-          words.add(
-            CaptionWord(
-              word: parts[i],
-              start: CaptionService.wordStartOf(seg, i),
-              end: CaptionService.wordEndOf(seg, i),
-            ),
-          );
-        }
-      }
-    }
+    final words = _clipWords(segments, clip);
 
     // Chunks of max 3 words; one event per spoken word so the
     // active word pops yellow/black exactly while it is spoken.
@@ -611,6 +677,152 @@ class ClippingService {
     return buf.toString();
   }
 
+  /// Timed words inside the clip window (real Whisper timings,
+  /// warna segment ke andar barabar baant kar).
+  static List<CaptionWord> _clipWords(
+    List<CaptionSegment> segments,
+    ClipMoment clip,
+  ) {
+    final words = <CaptionWord>[];
+    for (final seg in segments) {
+      if (seg.end <= clip.start || seg.start >= clip.end) continue;
+      if (seg.words.isNotEmpty) {
+        words.addAll(
+          seg.words.where((w) => w.end > clip.start && w.start < clip.end),
+        );
+      } else {
+        final parts = seg.text.split(RegExp(r'\s+'))
+          ..removeWhere((w) => w.isEmpty);
+        for (var i = 0; i < parts.length; i++) {
+          words.add(
+            CaptionWord(
+              word: parts[i],
+              start: CaptionService.wordStartOf(seg, i),
+              end: CaptionService.wordEndOf(seg, i),
+            ),
+          );
+        }
+      }
+    }
+    return words;
+  }
+
+  /// Clip ke andar silence-cut ke keep hissay (planner), mehfooz
+  /// hadood ke saath. Poora clip khamosh detect ho, bohat kam
+  /// bache, ya transcript ke alfaaz ka bara hissa kat raha ho
+  /// (threshold ne dheemi awaaz kha li) to poora clip wapas —
+  /// purana render hi chalega, clip kabhi kharab nahi hoga.
+  static List<vp.KeepSegment> silenceKeepsForClip({
+    required ClipMoment clip,
+    required List<CaptionSegment> segments,
+    required List<vp.Silence> silences,
+  }) {
+    final full = [vp.KeepSegment(clip.start, clip.end)];
+    if (silences.isEmpty) return full;
+    final keeps = vp.silenceKeepSegments(
+      _candidateOf(clip),
+      silences: silences,
+    );
+    if (keeps.isEmpty) return full;
+    final kept = vp.keptDuration(keeps);
+    if (kept < 3 || kept < clip.duration * 0.3) return full;
+    // Alfaaz coverage: katay hissay mein alfaaz gir rahe hon to
+    // silence threshold is video par bharosay ke qabil nahi.
+    var speech = 0.0;
+    var covered = 0.0;
+    for (final w in _clipWords(segments, clip)) {
+      final a = max(w.start, clip.start);
+      final b = min(w.end, clip.end);
+      if (b <= a) continue;
+      speech += b - a;
+      for (final k in keeps) {
+        covered += max(0.0, min(b, k.end) - max(a, k.start));
+      }
+    }
+    if (speech > 0 && covered / speech < 0.75) return full;
+    return keeps;
+  }
+
+  /// Silence-cut ke baad ki timeline par captions: word timings
+  /// planner [vp.remapWords] se remap karke wohi purani ASS
+  /// style ([buildClipAss]) — katay alfaaz girte hain, baaki
+  /// bilkul sahi waqt par pop hotay hain.
+  static String buildRemappedClipAss({
+    required List<CaptionSegment> segments,
+    required ClipMoment clip,
+    required List<vp.KeepSegment> keeps,
+    String fontName = 'Arial',
+  }) {
+    final remapped = vp.remapWords([
+      for (final w in _clipWords(segments, clip))
+        vp.WordTiming(w.word, w.start, w.end),
+    ], keeps);
+    return buildClipAss(
+      segments: [
+        for (final w in remapped)
+          CaptionSegment(
+            start: w.start,
+            end: w.end,
+            text: w.word,
+            words: [CaptionWord(word: w.word, start: w.start, end: w.end)],
+          ),
+      ],
+      clip: ClipMoment(
+        start: 0,
+        end: vp.keptDuration(keeps),
+        title: clip.title,
+        hook: clip.hook,
+        score: clip.score,
+        reason: clip.reason,
+      ),
+      fontName: fontName,
+    );
+  }
+
+  /// List preview thumbnail args (planner): hook lamhay ka
+  /// 360×640 frame. Sirf preview hai — gallery/download flow
+  /// is se nahi chhuta.
+  static List<String> buildThumbnailArgs({
+    required String inputPath,
+    required String outputPath,
+    required ClipMoment clip,
+  }) => vp.thumbnailArgs(
+    inputPath: inputPath,
+    outputPath: outputPath,
+    clip: _candidateOf(clip),
+  );
+
+  /// Thumbnail frame banao (best-effort): fail ho to null, UI
+  /// purana box hi dikhaye. Screen wiring is file se bahar hai.
+  static Future<File?> makeThumbnail({
+    required File video,
+    required ClipMoment clip,
+    required int index,
+  }) async {
+    try {
+      final tmp = await getTemporaryDirectory();
+      final out = File(
+        '${tmp.path}/clip_thumb_${index + 1}_'
+        '${DateTime.now().millisecondsSinceEpoch}.jpg',
+      );
+      final session = await _exec(
+        buildThumbnailArgs(
+          inputPath: video.path,
+          outputPath: out.path,
+          clip: clip,
+        ),
+      );
+      if (!ReturnCode.isSuccess(await session.getReturnCode()) ||
+          !await out.exists() ||
+          await out.length() == 0) {
+        return null;
+      }
+      return out;
+    } catch (_) {
+      return null;
+    }
+  }
+
   /// Render one clip on-device: trim, centre-crop to 9:16,
   /// scale 1080x1920, burn pop-up captions, loudnorm audio.
   /// Returns the output file in the app Download folder.
@@ -641,9 +853,28 @@ class ClippingService {
       }
       fontsDir = dir.path;
     }
+    // Silence-cut plan (v1.0.27): analyse mein naapi khamoshi
+    // cache se, warna sirf clip range naapo. Keeps poora clip
+    // hon (koi cut nahi / mehfooz fallback) to purana rasta
+    // bilkul waisa hi chalta hai.
+    final silences = await _silencesForClip(video, clip);
+    final keeps = silenceKeepsForClip(
+      clip: clip,
+      segments: segments,
+      silences: silences,
+    );
+    final silenceCut =
+        keeps.length > 1 || vp.keptDuration(keeps) < clip.duration - 0.25;
     final assFile = File('${tmp.path}/clip_$stamp.ass');
     await assFile.writeAsString(
-      buildClipAss(segments: segments, clip: clip, fontName: fontName),
+      silenceCut
+          ? buildRemappedClipAss(
+              segments: segments,
+              clip: clip,
+              keeps: keeps,
+              fontName: fontName,
+            )
+          : buildClipAss(segments: segments, clip: clip, fontName: fontName),
     );
 
     final extDir = await getExternalStorageDirectory();
@@ -668,16 +899,28 @@ class ClippingService {
     // aur pump nahi karti. Naap fail ho to purana single-pass.
     final measured = await _measureLoudness(video, clip);
     final session = await _exec(
-      buildRenderArgs(
-        inputPath: video.path,
-        outputPath: outPath,
-        clip: clip,
-        escapedAss: escapedAss,
-        escapedFonts: escapedFonts,
-        measured: measured,
-      ),
+      silenceCut
+          ? buildSilenceCutRenderArgs(
+              inputPath: video.path,
+              outputPath: outPath,
+              clip: clip,
+              keeps: keeps,
+              assPath: assFile.path,
+              fontsDir: fontsDir,
+              measured: measured,
+            )
+          : buildRenderArgs(
+              inputPath: video.path,
+              outputPath: outPath,
+              clip: clip,
+              escapedAss: escapedAss,
+              escapedFonts: escapedFonts,
+              measured: measured,
+            ),
       onProgress: onProgress,
-      durationSeconds: clip.duration,
+      // Percent nayi (silence-cut ke baad ki) duration par —
+      // warna percent 100 tak kabhi na pahunche.
+      durationSeconds: silenceCut ? vp.keptDuration(keeps) : clip.duration,
     );
     if (!ReturnCode.isSuccess(await session.getReturnCode())) {
       final logs = await session.getAllLogsAsString() ?? '';
@@ -754,6 +997,29 @@ class ClippingService {
     ];
   }
 
+  /// Silence-cut render args (planner [vp.renderArgs]): keep
+  /// hissay trim+concat, centre 9:16 crop, lanczos 1080×1920,
+  /// remap ASS burn, measured loudnorm, fade — ek hi pass.
+  /// [assPath]/[fontsDir] raw do, escape planner khud karta hai
+  /// ([buildRenderArgs] se ulta, wahan pre-escaped jata hai).
+  static List<String> buildSilenceCutRenderArgs({
+    required String inputPath,
+    required String outputPath,
+    required ClipMoment clip,
+    required List<vp.KeepSegment> keeps,
+    required String assPath,
+    String? fontsDir,
+    Map<String, String>? measured,
+  }) => vp.renderArgs(
+    inputPath: inputPath,
+    outputPath: outputPath,
+    clip: _candidateOf(clip),
+    keeps: keeps,
+    assPath: assPath,
+    fontsDir: fontsDir,
+    measured: measured,
+  );
+
   static String loudnormFilter(Map<String, String>? measured) {
     const base = 'loudnorm=I=-14:TP=-1.5:LRA=11';
     if (measured == null) return base;
@@ -790,6 +1056,87 @@ class ClippingService {
       return out;
     } catch (_) {
       return null;
+    }
+  }
+
+  // Analyse mein naapi gayi khamoshi ka cache (path+size+mtime
+  // key) taake har clip render poori video dobara na naape.
+  static String? _silenceCacheKey;
+  static List<vp.Silence> _silenceCache = const [];
+
+  static Future<String> _fileKey(File f) async {
+    try {
+      final st = await f.stat();
+      return '${f.path}|${st.size}|${st.modified.millisecondsSinceEpoch}';
+    } catch (_) {
+      return f.path;
+    }
+  }
+
+  /// Poori video ki khamoshi ek dafa naapo (sirf audio decode),
+  /// cache karo. Best-effort: fail ho to khali list aur purana
+  /// flow — analyse/render kabhi is wajah se fail nahi hota.
+  static Future<List<vp.Silence>> _detectSilences(
+    File video, {
+    required double totalSeconds,
+  }) async {
+    try {
+      final session = await _exec(vp.silenceDetectArgs(video.path));
+      if (!ReturnCode.isSuccess(await session.getReturnCode())) {
+        return const [];
+      }
+      final logs = await session.getAllLogsAsString() ?? '';
+      final silences = [
+        for (final s in parseSilenceDetectLog(logs))
+          vp.Silence(s.startSeconds, s.endSeconds ?? totalSeconds),
+      ];
+      _silenceCacheKey = await _fileKey(video);
+      _silenceCache = silences;
+      return silences;
+    } catch (_) {
+      return const [];
+    }
+  }
+
+  /// Render ke liye khamoshi: cache hit ho to wohi, warna sirf
+  /// clip range naapo (tez) aur waqt source time par offset
+  /// karo. Best-effort, fail = khali list = purana render.
+  static Future<List<vp.Silence>> _silencesForClip(
+    File video,
+    ClipMoment clip,
+  ) async {
+    try {
+      if (_silenceCacheKey != null &&
+          _silenceCacheKey == await _fileKey(video)) {
+        return _silenceCache;
+      }
+      final session = await _exec([
+        '-ss',
+        clip.start.toStringAsFixed(3),
+        '-i',
+        video.path,
+        '-t',
+        clip.duration.toStringAsFixed(3),
+        '-vn',
+        '-af',
+        'silencedetect=noise=-35dB:d=0.350',
+        '-f',
+        'null',
+        '-',
+      ]);
+      if (!ReturnCode.isSuccess(await session.getReturnCode())) {
+        return const [];
+      }
+      final logs = await session.getAllLogsAsString() ?? '';
+      return [
+        for (final s in parseSilenceDetectLog(logs))
+          vp.Silence(
+            clip.start + s.startSeconds,
+            s.endSeconds == null ? clip.end : clip.start + s.endSeconds!,
+          ),
+      ];
+    } catch (_) {
+      return const [];
     }
   }
 
