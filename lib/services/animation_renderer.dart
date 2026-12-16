@@ -981,6 +981,32 @@ Future<Uint8List> renderAnimationFrameRgba(AnimationFrame frame) async {
   return data.buffer.asUint8List();
 }
 
+/// Render one export frame to PNG bytes (720×1280).
+///
+/// Primary export path (v1.0.27 mux fix): frames go to disk as a
+/// PNG sequence and ONE ffmpeg encode makes the final MP4 — no
+/// native MediaCodec/MediaMuxer silent.mp4 in between, whose
+/// possibly-invalid output made every mux attempt fail on phone.
+Future<Uint8List> renderAnimationFramePng(AnimationFrame frame) async {
+  final recorder = ui.PictureRecorder();
+  final canvas = Canvas(recorder);
+  paintAnimationFrame(
+    canvas,
+    const Size(animationWidth * 1.0, animationHeight * 1.0),
+    frame,
+  );
+  final picture = recorder.endRecording();
+  final image = await picture.toImage(animationWidth, animationHeight);
+  try {
+    final data = await image.toByteData(format: ui.ImageByteFormat.png);
+    if (data == null) throw StateError('frame render failed');
+    return data.buffer.asUint8List();
+  } finally {
+    image.dispose();
+    picture.dispose();
+  }
+}
+
 /// RGBA → YUV420 planar (BT.601 limited range), the input the
 /// native MediaCodec encoder consumes plane by plane.
 ({Uint8List y, Uint8List u, Uint8List v}) rgbaToYuv420(

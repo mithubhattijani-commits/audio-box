@@ -194,6 +194,31 @@ void main() {
       expect(rgba.length, animationWidth * animationHeight * 4);
     });
 
+    test('export frame PNG bytes (primary sequence path)', () async {
+      final png = await renderAnimationFramePng(
+        AnimationFrame(
+          template: AnimationTemplates.bundled().first,
+          sceneIndex: 0,
+          sceneCount: 1,
+          sceneProgress: 0.5,
+          timeSeconds: 1,
+          caption: 'ٹیسٹ',
+        ),
+      );
+      expect(png.length, greaterThan(8));
+      // PNG signature.
+      expect(png.sublist(0, 8), [
+        0x89,
+        0x50,
+        0x4E,
+        0x47,
+        0x0D,
+        0x0A,
+        0x1A,
+        0x0A,
+      ]);
+    });
+
     test('RGBA -> YUV420 plane sizes and known colours', () {
       // 2x2 all white -> Y=235, U=V=128 (BT.601 limited).
       final white = Uint8List.fromList([
@@ -228,6 +253,47 @@ void main() {
       }
       expect(sets.first, containsAll(['copy', '+faststart']));
       expect(sets.last, containsAll(['libx264', 'aac', 'yuv420p']));
+    });
+  });
+
+  group('PNG sequence encode (v1.0.27 primary path)', () {
+    test('frame naam pattern se match karta hai', () {
+      expect(AnimationExportService.sequenceFramePattern, 'frame_%04d.png');
+      expect(AnimationExportService.sequenceFrameName(0), 'frame_0000.png');
+      expect(AnimationExportService.sequenceFrameName(123), 'frame_0123.png');
+      expect(AnimationExportService.sequenceFrameName(1234), 'frame_1234.png');
+    });
+
+    test('ek ffmpeg: framerate input se pehle, x264+aac+faststart', () {
+      final args = AnimationExportService.sequenceEncodeArgs(
+        '/work/frames/frame_%04d.png',
+        '/work/voice.m4a',
+        '/work/final_seq.mp4',
+      );
+      // -framerate pehle -i se pehle (image2 input option hai).
+      expect(args.indexOf('-framerate'), lessThan(args.indexOf('-i')));
+      expect(args[args.indexOf('-framerate') + 1], '$animationFps');
+      expect(args, containsAllInOrder(['-i', '/work/frames/frame_%04d.png']));
+      expect(args, containsAllInOrder(['-i', '/work/voice.m4a']));
+      expect(args, containsAll(['0:v:0', '1:a:0']));
+      expect(
+        args,
+        containsAll([
+          'libx264',
+          'veryfast',
+          '20',
+          'yuv420p',
+          'aac',
+          '128k',
+          '+faststart',
+        ]),
+      );
+      // Output frame rate bhi 24.
+      expect(args[args.indexOf('-r') + 1], '$animationFps');
+      // Stream-copy / -shortest primary encode mein kabhi nahi.
+      expect(args, isNot(contains('copy')));
+      expect(args, isNot(contains('-shortest')));
+      expect(args.last, '/work/final_seq.mp4');
     });
   });
 }

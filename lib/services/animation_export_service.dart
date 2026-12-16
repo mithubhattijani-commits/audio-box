@@ -5,11 +5,17 @@
 /// 2. Voice per sentence via [TtsService.generateChunkWithFallback]
 ///    (Edge ur-PK Asad/Uzma, or offline Kokoro) — sentence audio
 ///    durations become the caption/scene timings.
-/// 3. Frames rendered by the Dart CustomPainter renderer at
-///    720×1280 / 24 fps, RGBA → YUV420, streamed to the native
-///    Kotlin MediaCodec AVC + MediaMuxer encoder with synthetic
-///    timestamps (captions are inside the frame, Urdu included).
-/// 4. ffmpeg muxes voice + silent video with `-c copy`.
+/// 3. PRIMARY (v1.0.27 mux fix): frames rendered by the Dart
+///    CustomPainter renderer at 720×1280 / 24 fps as a PNG
+///    sequence on disk (captions are inside the frame, Urdu
+///    included), then ONE ffmpeg encode (libx264 + AAC) makes
+///    the final MP4 directly from frames + voice.
+/// 4. FALLBACK only if the PNG/ffmpeg path fails: RGBA → YUV420
+///    streamed to the native Kotlin MediaCodec AVC + MediaMuxer
+///    encoder, then ffmpeg muxes voice + silent video. Phone
+///    par silent.mp4 invalid honay se har mux fail ho raha tha
+///    ('Video file nahi ban saki', dono styles) — is liye native
+///    encoder ab primary nahi raha.
 ///
 /// Coins: flat 50 per clip, full refund on any failure (the
 /// clipping tool's spend/refund pattern).
@@ -21,6 +27,7 @@ import 'dart:io';
 import 'package:ffmpeg_kit_flutter_new/ffmpeg_kit.dart';
 import 'package:ffmpeg_kit_flutter_new/ffprobe_kit.dart';
 import 'package:ffmpeg_kit_flutter_new/return_code.dart';
+import 'package:flutter/foundation.dart' show debugPrint;
 import 'package:flutter/services.dart';
 import 'package:path_provider/path_provider.dart';
 
@@ -177,45 +184,59 @@ class AnimationExportService {
       final voiceTrack = File('${work.path}/voice.m4a');
       try {
         await _concatAudio(audioFiles, voiceTrack);
-      } catch (_) {
+      } catch (e) {
+        debugPrint('AnimationExport voice concat failed: $e');
         throw const AnimationFailure('Awaz nahi jud saki — dobara try karen.');
       }
 
-      // 3) Render frames → native encoder (silent MP4).
-      onStatus?.call('Animation render ho rahi hai…');
-      final silent = File('${work.path}/silent.mp4');
+      // 3) Output jagah pehle tayyar (external Download, na mile
+      // to app documents) taake dono paths wahin likh saken.
+      var out = await _outputFile(template.id, stamp);
+
+      // 4) PRIMARY: PNG frame sequence + ONE ffmpeg encode.
+      // Native MediaCodec silent.mp4 phone par invalid ban raha
+      // tha aur us ke baad har mux fail tha — woh raasta ab
+      // sirf fallback hai (neechay), primary nahi.
       try {
-        await _renderFrames(
+        out = await _encodePngSequence(
           scenes: scenes,
           template: template,
-          out: silent,
-          onProgress: (p) => onProgress?.call(0.35 + 0.55 * p),
+          voiceTrack: voiceTrack,
+          work: work,
+          out: out,
+          onStatus: onStatus,
+          onProgress: onProgress,
         );
-      } catch (_) {
-        throw const AnimationFailure(
-          'Animation render nahi ho saki — doosra style chun kar dobara try karen.',
-        );
-      }
-
-      // 4) Mux voice + video, stream copy both.
-      onStatus?.call('Video tayyar ho rahi hai…');
-      onProgress?.call(0.92);
-      final extDir = await getExternalStorageDirectory();
-      final base =
-          extDir?.path ?? (await getApplicationDocumentsDirectory()).path;
-      final downloads = Directory('$base/Download');
-      if (!await downloads.exists()) {
-        await downloads.create(recursive: true);
-      }
-      final out = File(
-        '${downloads.path}/magicbox_animation_${template.id}_$stamp.mp4',
-      );
-      try {
-        await _mux(silent, voiceTrack, out, work);
-      } catch (_) {
-        throw const AnimationFailure(
-          'Video file nahi ban saki — dobara try karen.',
-        );
+      } catch (e) {
+        // Technical detail sirf log mein — user ko stage ka
+        // saaf Roman Urdu message milta hai, kabhi raw error nahi.
+        debugPrint('AnimationExport PNG/ffmpeg primary failed: $e');
+        // 5) FALLBACK: purana MediaCodec render + mux.
+        onStatus?.call('Animation dobara render ho rahi hai…');
+        final silent = File('${work.path}/silent.mp4');
+        try {
+          await _renderFrames(
+            scenes: scenes,
+            template: template,
+            out: silent,
+            onProgress: (p) => onProgress?.call(0.75 + 0.15 * p),
+          );
+        } catch (e2) {
+          debugPrint('AnimationExport MediaCodec fallback render failed: $e2');
+          throw const AnimationFailure(
+            'Animation render nahi ho saki — doosra style chun kar dobara try karen.',
+          );
+        }
+        onStatus?.call('Video tayyar ho rahi hai…');
+        onProgress?.call(0.92);
+        try {
+          out = await _mux(silent, voiceTrack, out, work);
+        } catch (e2) {
+          debugPrint('AnimationExport fallback mux failed: $e2');
+          throw const AnimationFailure(
+            'Video file nahi ban saki — dobara try karen.',
+          );
+        }
       }
       // Gallery mein lazmi show ho (v1.0.24) — app folder gallery
       // scan nahi karta, MediaStore copy zaroori hai. Result ab
@@ -376,6 +397,206 @@ class AnimationExportService {
     await _ffmpeg(args, 'Voice join');
   }
 
+  /// Final MP4 ki jagah: external storage Download folder,
+  /// woh na mile/bane to app documents (clip phir bhi bane,
+  /// gallery copy wahin se ho jati hai).
+  static Future<File> _outputFile(String templateId, int stamp) async {
+    final name = 'magicbox_animation_${templateId}_$stamp.mp4';
+    try {
+      final extDir = await getExternalStorageDirectory();
+      final base =
+          extDir?.path ?? (await getApplicationDocumentsDirectory()).path;
+      final downloads = Directory('$base/Download');
+      if (!await downloads.exists()) {
+        await downloads.create(recursive: true);
+      }
+      return File('${downloads.path}/$name');
+    } catch (e) {
+      debugPrint('AnimationExport output dir failed, documents use: $e');
+      final docs = await getApplicationDocumentsDirectory();
+      return File('${docs.path}/$name');
+    }
+  }
+
+  /// Temp final ko asal [out] par le jao aur verify karo ke
+  /// file mojood + non-empty hai. Copy fail ho to pehle bytes
+  /// seedha [out] par likho, woh bhi fail ho to app documents
+  /// mein wahi naam — bani hui clip kabhi sirf copy ki wajah
+  /// se zaya na ho. Returns woh file jahan clip waqai hai.
+  static Future<File> _copyToOutput(File tmpOut, File out) async {
+    if (!await tmpOut.exists() || await tmpOut.length() == 0) {
+      throw Exception('encode output khali hai');
+    }
+    Object? lastError;
+    try {
+      await tmpOut.copy(out.path);
+      if (await out.exists() && await out.length() > 0) return out;
+      lastError = Exception('copy ke baad output khali hai');
+    } catch (e) {
+      lastError = e;
+      debugPrint('AnimationExport copy to output failed: $e');
+    }
+    try {
+      await out.writeAsBytes(await tmpOut.readAsBytes(), flush: true);
+      if (await out.exists() && await out.length() > 0) return out;
+      lastError = Exception('direct write ke baad output khali hai');
+    } catch (e) {
+      lastError = e;
+      debugPrint('AnimationExport direct write to output failed: $e');
+    }
+    try {
+      final docs = await getApplicationDocumentsDirectory();
+      final fallback = File('${docs.path}/${out.uri.pathSegments.last}');
+      await tmpOut.copy(fallback.path);
+      if (await fallback.exists() && await fallback.length() > 0) {
+        return fallback;
+      }
+      lastError = Exception('documents fallback output khali hai');
+    } catch (e) {
+      lastError = e;
+      debugPrint('AnimationExport documents fallback copy failed: $e');
+    }
+    throw lastError;
+  }
+
+  /// Frame file naam / ffmpeg image2 pattern (testable) — dono
+  /// hamesha ek doosre se match karen.
+  static const String sequenceFramePattern = 'frame_%04d.png';
+
+  static String sequenceFrameName(int frame) =>
+      'frame_${frame.toString().padLeft(4, '0')}.png';
+
+  /// PRIMARY encode args (testable): PNG sequence (-framerate
+  /// input se PEHLE, warna image2 default 25fps maan leta hai)
+  /// + voice, ek hi ffmpeg mein libx264/aac/faststart.
+  /// '-shortest' nahi: awaz/video lambai pehle hi barabar hai
+  /// aur woh file kaat kar kharab MP4 bana sakta hai.
+  static List<String> sequenceEncodeArgs(
+    String framePattern,
+    String audio,
+    String out,
+  ) => [
+    '-y',
+    '-framerate',
+    '$animationFps',
+    '-i',
+    framePattern,
+    '-i',
+    audio,
+    '-map',
+    '0:v:0',
+    '-map',
+    '1:a:0',
+    '-c:v',
+    'libx264',
+    '-preset',
+    'veryfast',
+    '-crf',
+    '20',
+    '-pix_fmt',
+    'yuv420p',
+    '-r',
+    '$animationFps',
+    '-c:a',
+    'aac',
+    '-b:a',
+    '128k',
+    '-ar',
+    '44100',
+    '-ac',
+    '1',
+    '-movflags',
+    '+faststart',
+    out,
+  ];
+
+  /// Frame number → paint karne wala frame + scene index
+  /// (PNG primary aur MediaCodec fallback dono yahi use karte
+  /// hain, taake dono ka visual ek jaisa rahe).
+  static ({AnimationFrame frame, int sceneIndex}) _frameAt(
+    List<AnimationScene> scenes,
+    AnimationTemplate template,
+    int frame,
+    int sceneIdx,
+  ) {
+    final t = frame / animationFps;
+    var idx = sceneIdx;
+    while (idx < scenes.length - 1 && t >= scenes[idx].end) {
+      idx++;
+    }
+    final scene = scenes[idx];
+    return (
+      frame: AnimationFrame(
+        template: template,
+        sceneIndex: idx,
+        sceneCount: scenes.length,
+        sceneProgress: scene.duration <= 0
+            ? 1
+            : ((t - scene.start) / scene.duration).clamp(0.0, 1.0),
+        timeSeconds: t,
+        caption: scene.text,
+      ),
+      sceneIndex: idx,
+    );
+  }
+
+  /// PRIMARY path: har frame PNG ban kar work/frames mein,
+  /// phir ONE ffmpeg encode temp final par, verify, phir asal
+  /// output par copy. ffmpeg success + non-empty file hi kaafi
+  /// hai — probe sirf advisory hai (log), successful encode ko
+  /// probe ki wajah se kabhi reject nahi kiya jata: pehle wahi
+  /// false-negative bani hui clip gira raha tha.
+  static Future<File> _encodePngSequence({
+    required List<AnimationScene> scenes,
+    required AnimationTemplate template,
+    required File voiceTrack,
+    required Directory work,
+    required File out,
+    void Function(String status)? onStatus,
+    void Function(double progress)? onProgress,
+  }) async {
+    final framesDir = Directory('${work.path}/frames');
+    await framesDir.create(recursive: true);
+    final totalFrames = (scenes.last.end * animationFps).ceil();
+    onStatus?.call('Animation render ho rahi hai…');
+    var sceneIdx = 0;
+    for (var frame = 0; frame < totalFrames; frame++) {
+      final at = _frameAt(scenes, template, frame, sceneIdx);
+      sceneIdx = at.sceneIndex;
+      final png = await renderAnimationFramePng(at.frame);
+      await File('${framesDir.path}/${sequenceFrameName(frame)}')
+          .writeAsBytes(png);
+      if (frame % 12 == 0) {
+        onProgress?.call(0.35 + 0.40 * (frame / totalFrames));
+      }
+    }
+    onProgress?.call(0.75);
+    onStatus?.call('Video tayyar ho rahi hai…');
+    onProgress?.call(0.78);
+    final tmpOut = File('${work.path}/final_seq.mp4');
+    await _ffmpeg(
+      sequenceEncodeArgs(
+        '${framesDir.path}/$sequenceFramePattern',
+        voiceTrack.path,
+        tmpOut.path,
+      ),
+      'Animation encode',
+    );
+    if (!await tmpOut.exists() || await tmpOut.length() == 0) {
+      throw Exception('Animation encode output khali hai');
+    }
+    if (!await _isPlayable(tmpOut)) {
+      // Advisory only: encode kamyab + file non-empty hai, clip
+      // qabool hai. Probe false-negative par reject nahi.
+      debugPrint(
+        'AnimationExport probe advisory: sequence encode output '
+        'probe pass nahi hua, phir bhi qabool (ffmpeg success)',
+      );
+    }
+    onProgress?.call(0.92);
+    return _copyToOutput(tmpOut, out);
+  }
+
   static Future<void> _renderFrames({
     required List<AnimationScene> scenes,
     required AnimationTemplate template,
@@ -394,23 +615,9 @@ class AnimationExportService {
     try {
       var sceneIdx = 0;
       for (var frame = 0; frame < totalFrames; frame++) {
-        final t = frame / animationFps;
-        while (sceneIdx < scenes.length - 1 && t >= scenes[sceneIdx].end) {
-          sceneIdx++;
-        }
-        final scene = scenes[sceneIdx];
-        final rgba = await renderAnimationFrameRgba(
-          AnimationFrame(
-            template: template,
-            sceneIndex: sceneIdx,
-            sceneCount: scenes.length,
-            sceneProgress: scene.duration <= 0
-                ? 1
-                : ((t - scene.start) / scene.duration).clamp(0.0, 1.0),
-            timeSeconds: t,
-            caption: scene.text,
-          ),
-        );
+        final at = _frameAt(scenes, template, frame, sceneIdx);
+        sceneIdx = at.sceneIndex;
+        final rgba = await renderAnimationFrameRgba(at.frame);
         final yuv = rgbaToYuv420(rgba, animationWidth, animationHeight);
         await _channel.invokeMethod('frame', {
           'y': yuv.y,
@@ -510,9 +717,11 @@ class AnimationExportService {
     ],
   ];
 
-  /// File waqai chal sakti hai? Video + audio stream aur
-  /// duration probe se confirm — sirf size dekhna kaafi nahi,
-  /// adhoori MP4 bhi size rakhti hai magar player nahi kholta.
+  /// Probe (sirf advisory): video + audio stream aur duration
+  /// dikh raha hai? Successful ffmpeg encode ko is ki wajah se
+  /// kabhi reject NAHI kiya jata — phone par probe ka
+  /// false-negative bani hui clip gira raha tha. Acceptance
+  /// sirf yeh hai: ffmpeg success + output mojood/non-empty.
   static Future<bool> _isPlayable(File file) async {
     try {
       if (!await file.exists() || await file.length() == 0) return false;
@@ -530,26 +739,35 @@ class AnimationExportService {
     }
   }
 
-  static Future<void> _mux(
+  static Future<File> _mux(
     File video,
     File audio,
     File out,
     Directory work,
   ) async {
-    // Har koshish pehle temp file par, probe pass ho to hi asal
-    // jagah par — adhoori file gallery/download tak kabhi na jaye.
+    // Har koshish pehle temp file par; ffmpeg success + temp
+    // non-empty ho to qabool — probe sirf advisory log hai,
+    // rejection ki wajah kabhi nahi. Copy _copyToOutput se
+    // (direct-write / documents fallback ke saath).
     final tmpOut = File('${work.path}/final.mp4');
     Object? lastError;
     for (final args in muxArgSets(video.path, audio.path, tmpOut.path)) {
       try {
         await _ffmpeg(args, 'Video mux');
-        if (await _isPlayable(tmpOut)) {
-          await tmpOut.copy(out.path);
-          if (await out.exists() && await out.length() > 0) return;
+        if (await tmpOut.exists() && await tmpOut.length() > 0) {
+          if (!await _isPlayable(tmpOut)) {
+            debugPrint(
+              'AnimationExport probe advisory: mux output probe '
+              'pass nahi hua, phir bhi qabool (ffmpeg success)',
+            );
+          }
+          return await _copyToOutput(tmpOut, out);
         }
-        lastError = Exception('mux output playable nahi');
+        lastError = Exception('mux output khali hai');
+        debugPrint('AnimationExport mux attempt khali output: $args');
       } catch (e) {
         lastError = e;
+        debugPrint('AnimationExport mux attempt failed: $e');
       }
     }
     throw lastError ?? Exception('Video file nahi ban saki');

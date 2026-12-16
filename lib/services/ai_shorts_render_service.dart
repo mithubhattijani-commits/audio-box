@@ -1,8 +1,22 @@
 /// AI Shorts render (v1.0.27): script -> Urdu awaz (maujooda TTS) ->
-/// 1080x1920 MP4 (maujooda ffmpeg), captions burned, gallery save.
+/// 720x1280 MP4 (maujooda ffmpeg), captions burned, gallery save.
 /// Koi naya package/key nahi — APK size par asar ~zero.
+///
+/// Video asal mein MOVING hai (pehle static background tha, user ko
+/// "sirf audio" lagta tha): ghoomta hua gradient, neeche awaz ki
+/// waveform, aur bottom par chalta hua progress bar.
+/// 720x1280 (1080x1920 ki jagah) taake render tez ho aur file chhoti
+/// bane; ASS captions PlayRes 1080x1920 par bane hain, libass khud
+/// frame ke hisaab se scale kar deta hai (aspect dono ka 9:16 hai).
+///
+/// Fallback chain — har haal mein video bane:
+///   1. fancy: rotating gradient + waveform + progress bar
+///   2. simpler moving: gradient + zoompan zoom + progress bar
+///   3. static color + progress bar
+///   4. static color + captions (sab se purana tareeqa)
 library;
 
+import 'dart:async';
 import 'dart:io';
 
 import 'package:ffmpeg_kit_flutter_new/ffmpeg_kit.dart';
@@ -21,16 +35,21 @@ class AiShortsResult {
   final String? outputPath;
   final String? error;
   final ShortPlan? plan;
+
+  /// Gallery (Movies/MagicBox) mein save hua ya nahi. false ho to
+  /// screen Gallery Download button se dobara koshish kar sakti hai;
+  /// video file [outputPath] par har haal mein mojood hoti hai.
+  final bool gallerySaved;
   const AiShortsResult({
     required this.success,
     this.outputPath,
     this.error,
     this.plan,
+    this.gallerySaved = false,
   });
 }
 
-/// Background styles (solid color; gradient ke liye do rangon ka
-/// vertical blend ffmpeg `gradients` source se, fail ho to solid).
+/// Background styles (do rangon ka gradient; fail ho to solid).
 class AiShortsStyle {
   final String name;
   final String colorA; // hex RRGGBB
@@ -47,6 +66,11 @@ class AiShortsStyle {
 
 class AiShortsRenderService {
   AiShortsRenderService._();
+
+  static const int _w = 720;
+  static const int _h = 1280;
+  static const int _fps = 30;
+  static const int _barH = 14;
 
   static Future<AiShortsResult> render({
     required String script,
@@ -86,34 +110,29 @@ class AiShortsRenderService {
       final outPath = '${downloads.path}/ai_short_$stamp.mp4';
 
       onProgress?.call('Video render ho rahi hai…', 0.4);
-      // Pehle gradient, fail ho to solid color — har haal mein video bane.
-      var ok = await _ffmpeg(
-        _args(
-          style: style,
-          gradient: true,
-          duration: duration,
-          audioPath: audioFile.path,
-          assPath: assFile.path,
-          fontsDir: fontsDir,
-          outPath: outPath,
-        ),
-        onProgress,
-      );
-      if (!ok) {
+      var ok = false;
+      for (final level in [1, 2, 3, 4]) {
+        // Pichli nakam koshish ki adhoori file saaf karo taake
+        // purani file ghalti se success na samjhi jaye.
+        final stale = File(outPath);
+        if (await stale.exists()) await stale.delete();
         ok = await _ffmpeg(
           _args(
+            level: level,
             style: style,
-            gradient: false,
             duration: duration,
             audioPath: audioFile.path,
             assPath: assFile.path,
             fontsDir: fontsDir,
             outPath: outPath,
           ),
-          onProgress,
+          duration: duration,
+          onProgress: onProgress,
         );
+        if (ok && await _isUsableVideo(outPath)) break;
+        ok = false;
       }
-      if (!ok || !await File(outPath).exists()) {
+      if (!ok) {
         return AiShortsResult(
           success: false,
           error: 'Video render fail ho gayi, dobara koshish karein.',
@@ -121,32 +140,96 @@ class AiShortsRenderService {
         );
       }
       onProgress?.call('Gallery mein save ho rahi hai…', 0.95);
-      await GallerySaver.saveVideo(File(outPath));
+      final gallerySaved = await GallerySaver.saveVideo(File(outPath));
       onProgress?.call('Ho gaya!', 1);
-      return AiShortsResult(success: true, outputPath: outPath, plan: plan);
+      return AiShortsResult(
+        success: true,
+        outputPath: outPath,
+        plan: plan,
+        gallerySaved: gallerySaved,
+      );
     } catch (e) {
       return AiShortsResult(success: false, error: e.toString());
     }
   }
 
+  static Future<bool> _isUsableVideo(String path) async {
+    try {
+      final file = File(path);
+      return await file.exists() && await file.length() > 0;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  /// [level] 1..4 fallback chain (upar library comment dekhein).
+  /// Inputs: 0 = background (lavfi), 1 = awaz, 2 = progress bar
+  /// (level 4 mein bar wala input nahi hota).
   static List<String> _args({
+    required int level,
     required AiShortsStyle style,
-    required bool gradient,
     required double duration,
     required String audioPath,
     required String assPath,
     required String? fontsDir,
     required String outPath,
   }) {
-    final bg = gradient
-        ? 'gradients=s=1080x1920:c0=0x${style.colorA}:c1=0x${style.colorB}'
-              ':x0=0:y0=0:x1=0:y1=1920:d=${duration.toStringAsFixed(2)}:r=30'
-        : 'color=c=0x${style.colorA}:s=1080x1920'
-              ':d=${duration.toStringAsFixed(2)}:r=30';
+    final d = duration.toStringAsFixed(2);
     final escapedAss = assPath.replaceAll(r'\', r'\\').replaceAll(':', r'\:');
     final subs = fontsDir == null
         ? 'subtitles=$escapedAss'
         : 'subtitles=$escapedAss:fontsdir=$fontsDir';
+
+    final String bg;
+    switch (level) {
+      case 1:
+        // speed = gradient ke ghoomne ki raftaar (motion).
+        bg =
+            'gradients=s=${_w}x$_h:c0=0x${style.colorA}'
+            ':c1=0x${style.colorB}:x0=0:y0=0:x1=$_w:y1=$_h'
+            ':speed=0.012:d=$d:r=$_fps';
+      case 2:
+        bg =
+            'gradients=s=${_w}x$_h:c0=0x${style.colorA}'
+            ':c1=0x${style.colorB}:x0=0:y0=0:x1=$_w:y1=$_h'
+            ':d=$d:r=$_fps';
+      default:
+        bg = 'color=c=0x${style.colorA}:s=${_w}x$_h:d=$d:r=$_fps';
+    }
+
+    // Progress bar: safed patti left se slide-in hoti hai, jitni
+    // video guzri utni patti nazar aati hai. (drawbox ki width
+    // expression per-frame evaluate nahi hoti, is liye overlay.)
+    final barOverlay = "overlay=x='-w+w*min(t/$d\\,1)':y=H-h";
+    final track =
+        'drawbox=x=0:y=ih-$_barH:w=iw:h=$_barH'
+        ':color=white@0.25:t=fill';
+
+    final String filter;
+    switch (level) {
+      case 1:
+        // Awaz ki waveform neeche; colorkey se kaala background
+        // transparent, taake gradient us ke peeche dikhta rahe.
+        filter =
+            '[1:a]showwaves=s=${_w}x160:mode=cline:rate=$_fps'
+            ':colors=white:scale=sqrt,format=rgba'
+            ',colorkey=0x000000:0.15:0.1[wave];'
+            '[0:v][wave]overlay=0:H-h-90,$track[bg];'
+            '[bg][2:v]$barOverlay,$subs[v]';
+      case 2:
+        // Aahista zoom-in (zoompan) — gradient par motion.
+        final frames = (duration * _fps).toStringAsFixed(0);
+        filter =
+            "[0:v]zoompan=z='1+0.12*on/$frames'"
+            ":x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)'"
+            ':d=1:s=${_w}x$_h:fps=$_fps,$track[bg];'
+            '[bg][2:v]$barOverlay,$subs[v]';
+      case 3:
+        filter = '[0:v]$track[bg];[bg][2:v]$barOverlay,$subs[v]';
+      default:
+        filter = '[0:v]$subs[v]';
+    }
+
     return [
       '-y',
       '-f',
@@ -155,8 +238,18 @@ class AiShortsRenderService {
       bg,
       '-i',
       audioPath,
-      '-vf',
-      subs,
+      if (level < 4) ...[
+        '-f',
+        'lavfi',
+        '-i',
+        'color=c=white:s=${_w}x$_barH:d=$d:r=$_fps',
+      ],
+      '-filter_complex',
+      filter,
+      '-map',
+      '[v]',
+      '-map',
+      '1:a',
       '-c:v',
       'libx264',
       '-preset',
@@ -165,6 +258,8 @@ class AiShortsRenderService {
       '23',
       '-pix_fmt',
       'yuv420p',
+      '-r',
+      '$_fps',
       '-c:a',
       'aac',
       '-b:a',
@@ -176,13 +271,35 @@ class AiShortsRenderService {
     ];
   }
 
+  /// ffmpeg chalao aur statistics se asal render percent do
+  /// (0.4 se 0.92 tak; us se pehle awaz, baad mein gallery save).
   static Future<bool> _ffmpeg(
-    List<String> args,
+    List<String> args, {
+    required double duration,
     void Function(String, double)? onProgress,
-  ) async {
-    final session = await FFmpegKit.executeWithArguments(args);
-    final rc = await session.getReturnCode();
-    return ReturnCode.isSuccess(rc);
+  }) async {
+    final completer = Completer<bool>();
+    var lastSent = 0.0;
+    await FFmpegKit.executeWithArgumentsAsync(
+      args,
+      (session) async {
+        final rc = await session.getReturnCode();
+        if (!completer.isCompleted) {
+          completer.complete(ReturnCode.isSuccess(rc));
+        }
+      },
+      null,
+      (statistics) {
+        if (onProgress == null || duration <= 0) return;
+        final done = (statistics.getTime() / 1000.0 / duration).clamp(0.0, 1.0);
+        final progress = 0.4 + done * 0.52;
+        if (progress - lastSent >= 0.01) {
+          lastSent = progress;
+          onProgress('Video render ho rahi hai…', progress);
+        }
+      },
+    );
+    return completer.future;
   }
 
   static Future<double?> _probeDuration(File file) async {

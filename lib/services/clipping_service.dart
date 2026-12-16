@@ -10,10 +10,12 @@ import 'package:flutter/services.dart' show rootBundle;
 import 'package:http/http.dart' as http;
 import 'package:path_provider/path_provider.dart';
 
+import 'caption_script.dart';
 import 'caption_service.dart';
 import 'coins_service.dart';
 import 'gallery_saver.dart';
 import 'remote_config_service.dart';
+import 'translation_service.dart';
 import 'silence_segment_logic.dart' show parseSilenceDetectLog;
 import 'viral_video_planner.dart' as vp;
 
@@ -196,6 +198,77 @@ class ClippingService {
     return out;
   }
 
+  /// Caption script hifazat: har segment ka text + timed words
+  /// chuni hui language ki script mein. Urdu mode mein Roman/
+  /// Devanagari Urdu script ban jata hai, English mode mein
+  /// Devanagari Roman — Hindi script kabhi burn nahi hoti.
+  static List<CaptionSegment> sanitizeSegments(
+    List<CaptionSegment> segments,
+    String lang,
+  ) {
+    final mode = CaptionScript.normalizeLang(lang);
+    return [
+      for (final s in segments)
+        s.copyWith(
+          text: CaptionScript.forLanguage(s.text, mode),
+          words: [
+            for (final w in s.words)
+              CaptionWord(
+                word: CaptionScript.forLanguage(w.word, mode),
+                start: w.start,
+                end: w.end,
+              ),
+          ],
+        ),
+    ];
+  }
+
+  /// Clip ka hook (burn hota hai) chuni language ki script mein;
+  /// title/reason UI text hain, un mein sirf Devanagari khatam
+  /// hoti hai taake English wajah Urdu script mein na bigre.
+  static ClipMoment sanitizeClip(ClipMoment c, String lang) {
+    final mode = CaptionScript.normalizeLang(lang);
+    return ClipMoment(
+      start: c.start,
+      end: c.end,
+      title: CaptionScript.stripDevanagari(c.title),
+      hook: CaptionScript.forLanguage(c.hook, mode),
+      score: c.score,
+      reason: CaptionScript.stripDevanagari(c.reason),
+    );
+  }
+
+  /// English mode mein transcript Urdu script mein aa jaye (model
+  /// ne lang='en' nazar-andaz kiya) to on-device ML Kit se English
+  /// tarjuma — muft, coins waisay hi (koi extra charge nahi).
+  /// Tarjuma fail ho (model download na ho saka) to asal segments
+  /// wapas: Roman Urdu banane se behtar asal Urdu script hai.
+  /// Translated line ke timed words gira diye jate hain, warna
+  /// Urdu alfaaz hi burn hote; timing even-split se banti hai.
+  static Future<List<CaptionSegment>> englishSegmentsIfNeeded(
+    List<CaptionSegment> segments,
+  ) async {
+    final joined = segments.map((s) => s.text).join(' ');
+    if (!CaptionScript.mostlyArabicScript(joined)) return segments;
+    try {
+      await TranslationService.ensureModels(fromLang: 'ur', toLang: 'en');
+      final lines = await TranslationService.translateLines(
+        lines: [for (final s in segments) s.text],
+        fromLang: 'ur',
+        toLang: 'en',
+      );
+      return [
+        for (var i = 0; i < segments.length; i++)
+          segments[i].copyWith(
+            text: lines[i].trim().isEmpty ? segments[i].text : lines[i],
+            words: const [],
+          ),
+      ];
+    } catch (_) {
+      return segments;
+    }
+  }
+
   /// Transcribe (charged like Caption Generator, refund on
   /// failure) then pick viral moments. If /clip-moments is not
   /// reachable yet (Worker not redeployed), a local heuristic
@@ -229,21 +302,28 @@ class ClippingService {
         'Video is longer than 10 minutes — please trim it first.',
       );
     }
+    // Sirf 'ur'/'en' — 'hi' ya koi aur value model ko kabhi
+    // nahi jati, default Urdu script hai.
+    final mode = CaptionScript.normalizeLang(lang);
     final audio = await extractAudio(video);
     final result = await CaptionService.transcribeCharged(
       coins: coins,
       file: audio,
-      lang: lang,
+      lang: mode,
       duration: duration,
       reason: 'viral_clips',
     );
-    final segments = result.segments;
+    // Script hifazat moment-picking se PEHLE: picker ko bhi saaf
+    // text mile taake hook/title usi script mein wapas aye.
+    var segments = result.segments;
+    if (mode == 'en') segments = await englishSegmentsIfNeeded(segments);
+    segments = sanitizeSegments(segments, mode);
     final total = duration.inSeconds.toDouble();
     var clips = <ClipMoment>[];
     var aiPicked = false;
     try {
       clips = validateClips(
-        await _pickMoments(segments, count: count),
+        await _pickMoments(segments, count: count, lang: mode),
         totalSeconds: total,
         count: count,
       );
@@ -281,6 +361,9 @@ class ClippingService {
       totalSeconds: total,
       count: count,
     );
+    // AI hook/title bhi script hifazat se guzre — burn hone wala
+    // hook Roman/Hindi mein kabhi na aye.
+    clips = [for (final c in clips) sanitizeClip(c, mode)];
     if (clips.isEmpty) {
       // Paid but got nothing: full refund, own reason.
       await coins.add(
@@ -458,6 +541,7 @@ class ClippingService {
   static Future<List<ClipMoment>> _pickMoments(
     List<CaptionSegment> segments, {
     required int count,
+    String lang = 'ur',
   }) async {
     final res = await http
         .post(
@@ -468,6 +552,9 @@ class ClippingService {
                 .map((s) => {'start': s.start, 'end': s.end, 'text': s.text})
                 .toList(),
             'count': count,
+            // Hook/title isi language/script mein chahiye —
+            // Urdu mode mein Roman/Hindi hook kabhi na aye.
+            'lang': CaptionScript.normalizeLang(lang),
           }),
         )
         .timeout(const Duration(seconds: 120));
@@ -585,7 +672,32 @@ class ClippingService {
     required List<CaptionSegment> segments,
     required ClipMoment clip,
     String fontName = 'Poppins',
+    String? lang,
   }) {
+    // Aakhri hifazat burn-in par: lang diya ho to poori script
+    // usi language ki (Urdu mode mein Roman/Hindi kabhi burn
+    // nahi hota, chahe segments purani analyse ke hon); lang
+    // na ho to sirf Devanagari khatam hoti hai.
+    if (lang != null) {
+      segments = sanitizeSegments(segments, lang);
+      clip = sanitizeClip(clip, lang);
+    } else if (segments.any(
+          (s) =>
+              CaptionScript.hasDevanagari(s.text) ||
+              s.words.any((w) => CaptionScript.hasDevanagari(w.word)),
+        ) ||
+        CaptionScript.hasDevanagari(clip.hook)) {
+      // Default Urdu: sirf tab English jab text asal mein Latin
+      // ho (Devanagari akeli ho to Urdu script banti hai).
+      final joined = '${segments.map((s) => s.text).join(' ')} ${clip.hook}';
+      final mode =
+          CaptionScript.hasLatin(joined) &&
+              !CaptionScript.mostlyArabicScript(joined)
+          ? 'en'
+          : 'ur';
+      segments = sanitizeSegments(segments, mode);
+      clip = sanitizeClip(clip, mode);
+    }
     final buf = StringBuffer()
       ..writeln('[Script Info]')
       ..writeln('ScriptType: v4.00+')
@@ -752,6 +864,7 @@ class ClippingService {
     required ClipMoment clip,
     required List<vp.KeepSegment> keeps,
     String fontName = 'Poppins',
+    String? lang,
   }) {
     final remapped = vp.remapWords([
       for (final w in _clipWords(segments, clip))
@@ -776,6 +889,7 @@ class ClippingService {
         reason: clip.reason,
       ),
       fontName: fontName,
+      lang: lang,
     );
   }
 
@@ -999,11 +1113,20 @@ class ClippingService {
     required List<CaptionSegment> segments,
     required ClipMoment clip,
     required int index,
-    String lang = 'en',
+    String lang = 'ur',
     void Function(double progress)? onProgress,
   }) async {
     final tmp = await getTemporaryDirectory();
     final stamp = DateTime.now().millisecondsSinceEpoch;
+    // Script hifazat render par bhi: user analyse ke baad upar
+    // wali language badal de to bhi captions usi script mein
+    // banti hain — Urdu mode mein Roman/Hindi kabhi burn nahi
+    // hota, English mode mein Urdu transcript ka tarjuma ho
+    // jata hai. Dobara analyse/coins nahi lagte.
+    final mode = CaptionScript.normalizeLang(lang);
+    if (mode == 'en') segments = await englishSegmentsIfNeeded(segments);
+    segments = sanitizeSegments(segments, mode);
+    clip = sanitizeClip(clip, mode);
     // Captions lazmi hain: clip ke andar alfaaz hi na hon to
     // bina captions wali clip chup chaap save nahi hogi.
     final clipWords = _clipWords(
@@ -1016,10 +1139,10 @@ class ClippingService {
         'dobara Analyse karke Render karen.',
       );
     }
-    // Font asal caption script par chuno, chip par nahi: Urdu
-    // video par English chip reh jaye to bhi Urdu font lagega,
-    // Roman transcript par Poppins.
+    // Font saaf-shuda caption script par: Urdu mode (ya Urdu
+    // script reh gayi ho) to Nastaliq/Naskh, English to Poppins.
     final urdu =
+        mode == 'ur' ||
         hasArabicScript(clipWords.map((w) => w.word).join(' ')) ||
         hasArabicScript(clip.hook);
     // Silence-cut plan (v1.0.27): analyse mein naapi khamoshi
@@ -1040,8 +1163,14 @@ class ClippingService {
             clip: clip,
             keeps: keeps,
             fontName: fontName,
+            lang: mode,
           )
-        : buildClipAss(segments: segments, clip: clip, fontName: fontName);
+        : buildClipAss(
+            segments: segments,
+            clip: clip,
+            fontName: fontName,
+            lang: mode,
+          );
     // Har font candidate ko kaale frame par probe-burn karke
     // naapo; jo asal mein nazar aye wohi render mein jayega.
     final fonts = await _prepareCaptionFonts(tmp, urdu: urdu);

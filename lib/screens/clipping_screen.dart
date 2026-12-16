@@ -34,7 +34,9 @@ class _ClippingScreenState extends State<ClippingScreen> {
   File? _video;
   String _videoName = '';
   Duration? _duration;
-  String _lang = 'en';
+  // Default Urdu script — pehle 'en' tha, is liye Urdu video ki
+  // captions Roman/Hindi mein aa rahi theen.
+  String _lang = 'ur';
   bool _busy = false;
   bool _rendering = false;
   String _status = '';
@@ -333,6 +335,65 @@ class _ClippingScreenState extends State<ClippingScreen> {
             ),
           ),
           const SizedBox(height: 16),
+          // Captions ki language sab se upar: Urdu select ho to
+          // captions Urdu script mein, English ho to English
+          // mein — Hindi/Roman Urdu mode mein kabhi nahi aata.
+          Card(
+            elevation: 2,
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(14),
+            ),
+            child: Padding(
+              padding: const EdgeInsets.all(12),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  const Text(
+                    'Captions ki language',
+                    style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
+                  ),
+                  const SizedBox(height: 4),
+                  Text(
+                    _lang == 'ur'
+                        ? 'Captions Urdu script mein ayengi.'
+                        : 'Captions English mein ayengi.',
+                    style: const TextStyle(fontSize: 13),
+                  ),
+                  const SizedBox(height: 10),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: ChoiceChip(
+                          label: const SizedBox(
+                            width: double.infinity,
+                            child: Text('Urdu', textAlign: TextAlign.center),
+                          ),
+                          selected: _lang == 'ur',
+                          onSelected: (_busy || _rendering)
+                              ? null
+                              : (_) => setState(() => _lang = 'ur'),
+                        ),
+                      ),
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: ChoiceChip(
+                          label: const SizedBox(
+                            width: double.infinity,
+                            child: Text('English', textAlign: TextAlign.center),
+                          ),
+                          selected: _lang == 'en',
+                          onSelected: (_busy || _rendering)
+                              ? null
+                              : (_) => setState(() => _lang = 'en'),
+                        ),
+                      ),
+                    ],
+                  ),
+                ],
+              ),
+            ),
+          ),
+          const SizedBox(height: 16),
           FilledButton.icon(
             onPressed: (_busy || _rendering) ? null : _pickVideo,
             icon: const Icon(Icons.video_library),
@@ -366,23 +427,6 @@ class _ClippingScreenState extends State<ClippingScreen> {
                     : '${CaptionService.formatClock(_duration!.inSeconds.toDouble())} • max 10 minutes',
               ),
             ),
-            Row(
-              children: [
-                const Text('Language: '),
-                ChoiceChip(
-                  label: const Text('English'),
-                  selected: _lang == 'en',
-                  onSelected: (_) => setState(() => _lang = 'en'),
-                ),
-                const SizedBox(width: 8),
-                ChoiceChip(
-                  label: const Text('Urdu'),
-                  selected: _lang == 'ur',
-                  onSelected: (_) => setState(() => _lang = 'ur'),
-                ),
-              ],
-            ),
-            const SizedBox(height: 12),
             FilledButton.icon(
               onPressed: (_busy || _rendering) ? null : _analyse,
               icon: const Icon(Icons.content_cut),
