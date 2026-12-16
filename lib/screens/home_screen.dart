@@ -444,7 +444,7 @@ class HomeScreen extends StatelessWidget {
                   Text(
                     locale.languageCode == 'ur'
                         ? 'کیپشنز: ہر فائل/ویڈیو کے لیے 100 کوائنز، دونوں انجنوں پر۔ وائرل کلپس: 100 کوائنز فی ویڈیو۔ اینیمیشن کلپس: 50 کوائنز فی کلپ۔ پرو اسٹائل/فونٹ/پری سیٹ فی پروجیکٹ ایک بار اضافی 50 کوائنز۔ برن اِن 10 کوائنز فی منٹ اور ترجمہ 25 کوائنز فی منٹ الگ ہیں۔'
-                        : 'Captions: 100 coins per file/video on either engine. Viral Clips: 100 coins per video. Animation Clips: 50 coins per clip (20 styles). Silence-Cut: 20/35/50 coins (max 5 min). Pro style/font/preset +50 once per project. Burn-in 10/min and translation 25/min are separate.',
+                        : 'Captions: 100 coins per file/video on either engine. Viral Clips: 100 coins per video. Animation Clips: 50 coins per clip (25 styles). Silence-Cut: 20/35/50 coins (max 5 min). Pro style/font/preset +50 once per project. Burn-in 10/min and translation 25/min are separate.',
                     style: const TextStyle(color: Colors.grey, fontSize: 12),
                     textAlign: TextAlign.center,
                   ),

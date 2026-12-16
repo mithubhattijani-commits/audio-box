@@ -1,10 +1,18 @@
 /// Animation Clips templates + scene parsing (v1.0.23).
 ///
-/// 20 styles in 2 renderer families (15 purane + 5 naye HyperFrames v1.0.25):
+/// 25 styles in 2 renderer families (15 purane + 5 HyperFrames
+/// v1.0.25 + 5 naye stickman styles):
 /// * flat2d — anthropic, breakdown, dankoe, graph, kurzgesagt,
-///   minimal, stick, vox
+///   minimal, stick, vox, newsroom, neonwave, papercut,
+///   spaceorbit, timeline, whiteboard, stickmeme, retrotv,
+///   paperstop, sticknight
 /// * iso3d (fake-3D / isometric) — lowpoly, map, minecraft,
 ///   ps2, roblox, sims, zackd
+///
+/// Naye stickman styles sirf aam stick-figure video idea par hain;
+/// koi external code ya sound library copy nahi ki gayi. Purana
+/// download-once pack v2 (20 styles) dobara download nahi hota:
+/// parsePackJson usay accept karke bundled naye 5 merge kar deta hai.
 ///
 /// Templates arrive as JSON in the download-once pack
 /// (animation_pack.dart); the bundled copy
@@ -27,7 +35,8 @@ class AnimationTemplate {
   final AnimationFamily family;
   final String motif; // orbs|steps|lines|chart|planet|dot|stick|
   // collage|mountains|route|blocks|retro|city|house|room|
-  // news|waves|paper|orbit|timeline (HyperFrames v1.0.25)
+  // news|waves|paper|orbit|timeline (HyperFrames v1.0.25)|
+  // whiteboard|stickmeme|retrotv|paperstop|sticknight (stickman)
   final int bg;
   final int bg2;
   final int ground;
@@ -105,7 +114,7 @@ class AnimationTemplates {
   AnimationTemplates._();
 
   static const int packVersion = 2;
-  static const int expectedCount = 20;
+  static const int expectedCount = 25;
 
   static const List<String> styleIds = [
     'anthropic',
@@ -129,6 +138,94 @@ class AnimationTemplates {
     'papercut',
     'spaceorbit',
     'timeline',
+    // Naye stickman 5
+    'whiteboard',
+    'stickmeme',
+    'retrotv',
+    'paperstop',
+    'sticknight',
+  ];
+
+  /// Naye stickman templates code mein bundled hain taake purana
+  /// 20-style pack v2 dobara download kiye baghair kul 25 styles
+  /// mil jayen. Agar pack mein ye ids pehle se hon to pack wale
+  /// hi use hote hain (parsePackJson inhein overwrite nahi karta).
+  static const List<AnimationTemplate> bundledStickmanTemplates = [
+    AnimationTemplate(
+      id: 'whiteboard',
+      nameEn: 'Whiteboard',
+      nameUr: 'وائٹ بورڈ',
+      family: AnimationFamily.flat2d,
+      motif: 'whiteboard',
+      bg: 0xFFF7FBFF,
+      bg2: 0xFFEAF2FF,
+      ground: 0xFFD7E6F5,
+      primary: 0xFF1565C0,
+      secondary: 0xFF00897B,
+      accent: 0xFFEF5350,
+      ink: 0xFF102A43,
+      character: 'stick',
+    ),
+    AnimationTemplate(
+      id: 'stickmeme',
+      nameEn: 'Stick Meme',
+      nameUr: 'اسٹک میم',
+      family: AnimationFamily.flat2d,
+      motif: 'stickmeme',
+      bg: 0xFFFFF3E0,
+      bg2: 0xFFFFE0B2,
+      ground: 0xFFFFCC80,
+      primary: 0xFFFF6D00,
+      secondary: 0xFF6A1B9A,
+      accent: 0xFF00BFA5,
+      ink: 0xFF212121,
+      character: 'stick',
+    ),
+    AnimationTemplate(
+      id: 'retrotv',
+      nameEn: 'Retro TV',
+      nameUr: 'ریٹرو ٹی وی',
+      family: AnimationFamily.flat2d,
+      motif: 'retrotv',
+      bg: 0xFF1A102E,
+      bg2: 0xFF2E1A47,
+      ground: 0xFF3B245E,
+      primary: 0xFFFFCC33,
+      secondary: 0xFFFF4081,
+      accent: 0xFF00E5FF,
+      ink: 0xFFFFF8E1,
+      character: 'capsule',
+    ),
+    AnimationTemplate(
+      id: 'paperstop',
+      nameEn: 'Paper Stop Motion',
+      nameUr: 'پیپر اسٹاپ موشن',
+      family: AnimationFamily.flat2d,
+      motif: 'paperstop',
+      bg: 0xFFFFF8E1,
+      bg2: 0xFFFBE9C8,
+      ground: 0xFFE8CFA0,
+      primary: 0xFFD84315,
+      secondary: 0xFF2E7D32,
+      accent: 0xFF1565C0,
+      ink: 0xFF3E2723,
+      character: 'stick',
+    ),
+    AnimationTemplate(
+      id: 'sticknight',
+      nameEn: 'Stick Night',
+      nameUr: 'اسٹک نائٹ',
+      family: AnimationFamily.flat2d,
+      motif: 'sticknight',
+      bg: 0xFF071426,
+      bg2: 0xFF102A43,
+      ground: 0xFF1B3A5C,
+      primary: 0xFFFFD54F,
+      secondary: 0xFF64B5F6,
+      accent: 0xFFFF8A65,
+      ink: 0xFFFFFFFF,
+      character: 'stick',
+    ),
   ];
 
   /// Parse a pack (or bundled) JSON document. [requireVersion]
@@ -153,9 +250,17 @@ class AnimationTemplates {
         if (t.id.isEmpty) return null;
         out.add(t);
       }
-      // All 20 known styles must be present (order = picker order).
+      // Purane 20 styles lazmi hain; naye stickman 5 pack mein
+      // na hon to bundled const se merge ho jate hain, taake
+      // purana pack v2 dobara download na karna pare. Pack mein
+      // naye ids hon to wohi use hote hain.
       final byId = {for (final t in out) t.id: t};
-      if (!styleIds.every(byId.containsKey)) return null;
+      final extraIds = bundledStickmanTemplates.map((t) => t.id).toSet();
+      final requiredIds = styleIds.where((id) => !extraIds.contains(id));
+      if (!requiredIds.every(byId.containsKey)) return null;
+      for (final t in bundledStickmanTemplates) {
+        byId.putIfAbsent(t.id, () => t);
+      }
       return [for (final id in styleIds) byId[id]!];
     } catch (_) {
       return null;

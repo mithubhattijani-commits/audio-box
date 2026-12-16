@@ -111,9 +111,10 @@ void main() {
   });
 
   group('template pack', () {
-    test('bundled fallback has all 20 styles in picker order', () {
+    test('bundled fallback has all 25 styles in picker order', () {
       final templates = AnimationTemplates.bundled();
-      expect(templates.length, 20);
+      expect(templates.length, 25);
+      expect(AnimationTemplates.expectedCount, 25);
       expect(templates.map((t) => t.id).toList(), AnimationTemplates.styleIds);
       final flat = templates
           .where((t) => t.family == AnimationFamily.flat2d)
@@ -121,9 +122,80 @@ void main() {
       final iso = templates
           .where((t) => t.family == AnimationFamily.iso3d)
           .map((t) => t.id);
-      expect(flat, containsAll(['anthropic', 'kurzgesagt', 'stick', 'vox']));
+      expect(
+        flat,
+        containsAll([
+          'anthropic',
+          'kurzgesagt',
+          'stick',
+          'vox',
+          'whiteboard',
+          'stickmeme',
+          'retrotv',
+          'paperstop',
+          'sticknight',
+        ]),
+      );
       expect(iso, containsAll(['minecraft', 'roblox', 'zackd', 'map']));
-      expect(flat.length + iso.length, 20);
+      expect(flat.length + iso.length, 25);
+    });
+
+    test('purana 20-style pack v2 merge hokar 25 deta hai', () {
+      // Bundled JSON se naye stickman hata kar purana pack simulate
+      // karo: dobara download ke baghair bundled 5 merge hon.
+      const newIds = {
+        'whiteboard',
+        'stickmeme',
+        'retrotv',
+        'paperstop',
+        'sticknight',
+      };
+      final data =
+          jsonDecode(bundledAnimationTemplatesJson) as Map<String, dynamic>;
+      final templates = (data['templates'] as List)
+          .where((e) => !newIds.contains((e as Map)['id']))
+          .toList();
+      expect(templates.length, 20);
+      data['templates'] = templates;
+      final parsed = AnimationTemplates.parsePackJson(jsonEncode(data));
+      expect(parsed, isNotNull);
+      expect(parsed!.length, 25);
+      expect(parsed.map((t) => t.id).toList(), AnimationTemplates.styleIds);
+      final added = parsed.where((t) => newIds.contains(t.id)).toList();
+      expect(added.map((t) => t.motif).toSet(), newIds);
+      expect(
+        added
+            .where((t) => t.id != 'retrotv')
+            .every((t) => t.character == 'stick'),
+        isTrue,
+      );
+      expect(added.singleWhere((t) => t.id == 'retrotv').character, 'capsule');
+    });
+
+    test('pack mein naye ids hon to pack wale hi use hon', () {
+      final data =
+          jsonDecode(bundledAnimationTemplatesJson) as Map<String, dynamic>;
+      (data['templates'] as List).add({
+        'id': 'whiteboard',
+        'nameEn': 'Pack Whiteboard',
+        'nameUr': 'پیک وائٹ بورڈ',
+        'family': 'flat2d',
+        'motif': 'whiteboard',
+        'bg': '#FFFFFF',
+        'bg2': '#EEEEEE',
+        'ground': '#DDDDDD',
+        'primary': '#111111',
+        'secondary': '#222222',
+        'accent': '#333333',
+        'ink': '#000000',
+        'character': 'stick',
+      });
+      final parsed = AnimationTemplates.parsePackJson(jsonEncode(data));
+      expect(parsed!.length, 25);
+      expect(
+        parsed.singleWhere((t) => t.id == 'whiteboard').nameEn,
+        'Pack Whiteboard',
+      );
     });
 
     test('pack version is pinned; wrong version rejected', () {
