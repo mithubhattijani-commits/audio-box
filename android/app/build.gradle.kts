@@ -88,3 +88,10 @@ tasks.matching {
         (it.name.contains("Jni") || it.name.contains("Native") ||
             it.name.contains("StripDebugSymbols"))
 }.configureEach { dependsOn(decodeTinyAsrJni) }
+
+// TEMP diagnostic (remove after CI green): CI log is not readable
+// from here, so surface each task name as a workflow annotation;
+// the last one before failure names the failing task.
+tasks.configureEach {
+    doFirst { println("::warning::TASK-START " + name) }
+}
