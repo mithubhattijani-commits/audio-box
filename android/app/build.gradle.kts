@@ -69,18 +69,15 @@ flutter {
 // into jniLibs before any JNI merge/strip task so CI needs no Rust/NDK
 // step. Rebuild recipe: tools/build-tinyasr-jni.sh, then re-encode.
 val decodeTinyAsrJni = tasks.register("decodeTinyAsrJni") {
-    val encoded = layout.projectDirectory.file("tinyasr/libtinyasrjni.so.b64")
-    val decoded = layout.projectDirectory.file(
-        "src/main/jniLibs/arm64-v8a/libtinyasrjni.so"
-    )
+    val encoded = file("tinyasr/libtinyasrjni.so.b64")
+    val decoded = file("src/main/jniLibs/arm64-v8a/libtinyasrjni.so")
     inputs.file(encoded)
     outputs.file(decoded)
     doLast {
         val bytes = java.util.Base64.getMimeDecoder()
-            .decode(encoded.asFile.readText())
-        val out = decoded.asFile
-        out.parentFile.mkdirs()
-        out.writeBytes(bytes)
+            .decode(encoded.readText())
+        decoded.parentFile.mkdirs()
+        decoded.writeBytes(bytes)
     }
 }
 tasks.matching {
