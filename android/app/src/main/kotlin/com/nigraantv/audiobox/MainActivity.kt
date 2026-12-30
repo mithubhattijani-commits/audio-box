@@ -134,6 +134,13 @@ class MainActivity : FlutterActivity() {
             flutterEngine.dartExecutor.binaryMessenger,
             "audio_box/animation_encoder",
         ).setMethodCallHandler(AnimationEncoder())
+        // TinyASR Urdu captions (v1.0.30): session-mode native
+        // transcription over libtinyasrjni.so (arm64 only; Dart
+        // checks the ABI and falls back before ever calling).
+        MethodChannel(
+            flutterEngine.dartExecutor.binaryMessenger,
+            "audio_box/tinyasr",
+        ).setMethodCallHandler(TinyAsrChannel())
     }
 
     /// Copy [path] into Movies/MagicBox via MediaStore

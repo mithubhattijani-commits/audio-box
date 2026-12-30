@@ -10,6 +10,7 @@ import 'launcher_icon_service.dart';
 import 'referral_service.dart';
 import 'remote_config_service.dart';
 import 'supabase_service.dart';
+import 'tinyasr_service.dart';
 
 /// Cold-start sequence, run exactly once per launch by the splash
 /// screen, with progress 0.0-1.0 for the 1-100% loading count.
@@ -111,6 +112,20 @@ class AppStartup {
         } catch (_) {
           // Offline / download failed: retry next launch, manually,
           // or Whisper fallback at transcription time.
+        }
+      }());
+    }
+    // TinyASR Urdu captions (v1.0.30): new first choice on arm64,
+    // same standing rule — auto-download once in the background
+    // (~32 MB), manual button in Coins > AI Engines, never
+    // re-downloaded on app updates.
+    if (TinyAsrService.supported) {
+      unawaited(() async {
+        try {
+          await TinyAsrService.ensureModel();
+        } catch (_) {
+          // Offline / download failed: retry next launch, manually,
+          // or FastConformer/Whisper fallback at transcription.
         }
       }());
     }

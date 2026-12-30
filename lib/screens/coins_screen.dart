@@ -13,6 +13,7 @@ import '../services/fastconformer_service.dart';
 import '../services/kokoro_pack.dart';
 import '../services/on_device_transcription_service.dart';
 import '../services/referral_service.dart';
+import '../services/tinyasr_service.dart';
 import '../services/remote_config_service.dart';
 import '../services/supabase_service.dart';
 import 'share_earn_screen.dart';
@@ -269,6 +270,12 @@ class _EnginesSectionState extends State<_EnginesSection> {
   double _animProgress = 0;
   bool _animChecked = false;
 
+  // TinyASR Urdu captions (v1.0.30, same pattern, arm64 only).
+  bool _tinyReady = false;
+  bool _tinyDownloading = false;
+  double _tinyProgress = 0;
+  bool _tinyChecked = false;
+
   // Urdu FastConformer captions model (v1.0.22, same pattern).
   bool _fcReady = false;
   bool _fcDownloading = false;
@@ -291,6 +298,7 @@ class _EnginesSectionState extends State<_EnginesSection> {
       kokoroReady = false;
     }
     final fcReady = await FastConformerService.isReady();
+    final tinyReady = await TinyAsrService.isReady();
     final animReady = await AnimationPack.isReady();
     if (!mounted) return;
     setState(() {
@@ -301,6 +309,8 @@ class _EnginesSectionState extends State<_EnginesSection> {
       _kokoroChecked = true;
       _fcReady = fcReady;
       _fcChecked = true;
+      _tinyReady = tinyReady;
+      _tinyChecked = true;
       _animReady = animReady;
       _animChecked = true;
     });
@@ -366,6 +376,27 @@ class _EnginesSectionState extends State<_EnginesSection> {
     }
   }
 
+  Future<void> _downloadTinyAsr() async {
+    if (_tinyDownloading) return;
+    setState(() {
+      _tinyDownloading = true;
+      _tinyProgress = 0;
+    });
+    try {
+      await TinyAsrService.ensureModel(
+        onProgress: (p) {
+          if (mounted) setState(() => _tinyProgress = p);
+        },
+      );
+    } catch (_) {
+      // Download failed (offline etc.): the row returns to the
+      // Download button after _check() so the user can retry.
+    } finally {
+      if (mounted) setState(() => _tinyDownloading = false);
+      await _check();
+    }
+  }
+
   Future<void> _downloadAnimationPack() async {
     if (_animDownloading) return;
     setState(() {
@@ -388,6 +419,9 @@ class _EnginesSectionState extends State<_EnginesSection> {
   }
 
   String get _animSizeLabel => '~${AnimationPack.sizeKb.round()} KB';
+
+  String get _tinySizeLabel =>
+      '~${(TinyAsrService.totalDownloadBytes / (1024 * 1024)).round()} MB';
 
   String get _fcSizeLabel =>
       '~${(FastConformerService.modelBytes / (1024 * 1024)).round()} MB';
@@ -521,6 +555,62 @@ class _EnginesSectionState extends State<_EnginesSection> {
               ),
             ],
             const SizedBox(height: 16),
+            // TinyASR (v1.0.30): best Urdu captions, on-device.
+            // arm64 only; other phones use FastConformer/Whisper
+            // for Urdu automatically.
+            Row(
+              children: [
+                const Icon(Icons.subtitles, color: Colors.teal),
+                const SizedBox(width: 12),
+                const Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        'Urdu Captions — TinyASR',
+                        style: TextStyle(fontWeight: FontWeight.w600),
+                      ),
+                      Text(
+                        'Best Urdu captions, offline, 100 coins per file/video',
+                        style: TextStyle(color: Colors.grey, fontSize: 13),
+                      ),
+                    ],
+                  ),
+                ),
+                if (!TinyAsrService.supported)
+                  const Chip(label: Text('Not on this phone'))
+                else if (!_tinyChecked)
+                  const SizedBox(
+                    width: 20,
+                    height: 20,
+                    child: CircularProgressIndicator(strokeWidth: 2),
+                  )
+                else if (_tinyReady)
+                  Chip(
+                    label: Text('Ready • $_tinySizeLabel'),
+                    backgroundColor: Colors.green.shade50,
+                  )
+                else
+                  FilledButton(
+                    onPressed: _tinyDownloading ? null : _downloadTinyAsr,
+                    child: Text(
+                      _tinyDownloading
+                          ? '${(_tinyProgress * 100).round()}%'
+                          : 'Download • $_tinySizeLabel',
+                    ),
+                  ),
+              ],
+            ),
+            if (_tinyDownloading) ...[
+              const SizedBox(height: 12),
+              LinearProgressIndicator(value: _tinyProgress),
+              const SizedBox(height: 4),
+              const Text(
+                'Downloading the TinyASR Urdu model — one time only.',
+                style: TextStyle(color: Colors.grey, fontSize: 12),
+              ),
+            ],
+            const SizedBox(height: 16),
             // Urdu FastConformer (v1.0.22): best Urdu captions,
             // on-device. arm64/x86_64 only; other phones keep
             // Whisper for Urdu automatically.
@@ -537,7 +627,7 @@ class _EnginesSectionState extends State<_EnginesSection> {
                         style: TextStyle(fontWeight: FontWeight.w600),
                       ),
                       Text(
-                        'Best Urdu captions, offline, 100 coins per file/video',
+                        'Urdu captions backup engine, offline, 100 coins per file/video',
                         style: TextStyle(color: Colors.grey, fontSize: 13),
                       ),
                     ],
@@ -631,6 +721,11 @@ class _EnginesSectionState extends State<_EnginesSection> {
               ),
             ],
             const SizedBox(height: 8),
+            const Text(
+              TinyAsrService.attribution,
+              style: TextStyle(color: Colors.grey, fontSize: 11),
+            ),
+            const SizedBox(height: 4),
             const Text(
               FastConformerService.attribution,
               style: TextStyle(color: Colors.grey, fontSize: 11),

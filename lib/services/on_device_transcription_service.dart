@@ -10,6 +10,7 @@ import 'caption_service.dart';
 import 'caption_styles.dart';
 import 'coins_service.dart';
 import 'fastconformer_service.dart';
+import 'tinyasr_service.dart';
 import 'transcript_cleanup.dart';
 
 /// On-device transcription (v1.0.14) — Whisper tiny via whisper.cpp,
@@ -35,13 +36,14 @@ import 'transcript_cleanup.dart';
 ///   the Generator / Video Maker screens can switch engines without
 ///   UI changes.
 ///
-/// Urdu routing (v1.0.22): Urdu on-device captions go to the Urdu
-/// FastConformer model first (WER 11.7% vs Whisper tiny 51.9% in
-/// the 2026-12-09 test, real word timestamps) on phones where its
-/// engine runs (arm64/x86_64); ANY failure there — model download,
-/// load, empty result — falls back to Whisper tiny inside the same
-/// charge, so the user never pays twice and never gets nothing
-/// where Whisper would have worked. English stays on Whisper.
+/// Urdu routing (v1.0.30): TinyASR first on arm64 (WER 7.0% vs
+/// FastConformer 11.7% in the 2026-12-30 A/B test, session mode,
+/// real word timestamps), then FastConformer where it runs
+/// (arm64/x86_64), then Whisper tiny. ANY failure at a step —
+/// model download, load, empty result, non-Urdu-script output —
+/// falls through to the next engine inside the same charge, so
+/// the user never pays twice and never gets nothing where a
+/// fallback would have worked. English stays on Whisper.
 /// Price is unchanged: 100 coins per file/video either way.
 class OnDeviceTranscriptionService {
   /// Public Hugging Face URL of the stock tiny model (same file
@@ -203,22 +205,44 @@ class OnDeviceTranscriptionService {
     void Function(double progress)? onModelDownloadProgress,
     void Function(double progress)? onProgress,
   }) async {
-    // Urdu first choice (v1.0.22): FastConformer, where supported.
-    // Any failure falls through to the Whisper path below.
-    if (lang == 'ur' && FastConformerService.supported) {
+    // Urdu routing (v1.0.30): TinyASR (arm64) -> FastConformer
+    // (arm64/x86_64) -> Whisper below. Any failure at a step
+    // falls through to the next engine (same charge; refund
+    // still applies if Whisper also fails).
+    final order = TinyAsrService.engineOrder(
+      lang: lang,
+      tinyAsrSupported: TinyAsrService.supported,
+      fastConformerSupported: FastConformerService.supported,
+    );
+    if (order.first != 'whisper') {
       File? wav;
       try {
         wav = await extractWav16k(file);
-        final segments = await FastConformerService.transcribeWav(
-          await wav.readAsBytes(),
-          onModelDownloadProgress: onModelDownloadProgress,
-          onProgress: onProgress,
-        );
-        onProgress?.call(1.0);
-        return await _cleaned(segments);
+        final wavBytes = await wav.readAsBytes();
+        for (final engine in order) {
+          if (engine == 'whisper') break;
+          try {
+            final segments = engine == 'tinyasr'
+                ? await TinyAsrService.transcribeWav(
+                    wavBytes,
+                    onModelDownloadProgress: onModelDownloadProgress,
+                    onProgress: onProgress,
+                  )
+                : await FastConformerService.transcribeWav(
+                    wavBytes,
+                    onModelDownloadProgress: onModelDownloadProgress,
+                    onProgress: onProgress,
+                  );
+            onProgress?.call(1.0);
+            return await _cleaned(segments);
+          } catch (_) {
+            // This engine unavailable/failed/empty/non-Urdu:
+            // try the next one, Whisper last.
+          }
+        }
       } catch (_) {
-        // FastConformer unavailable/failed: Whisper fallback below
-        // (same charge; refund still applies if that also fails).
+        // WAV extract failed: Whisper path below surfaces the
+        // real error (it extracts again).
       } finally {
         try {
           await wav?.delete();
