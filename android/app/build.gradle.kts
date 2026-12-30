@@ -68,9 +68,11 @@ flutter {
 // because the repo push route cannot carry binary files. Decode it
 // into jniLibs before any JNI merge/strip task so CI needs no Rust/NDK
 // step. Rebuild recipe: tools/build-tinyasr-jni.sh, then re-encode.
+val tinyAsrEncoded = file("tinyasr/libtinyasrjni.so.b64")
+val tinyAsrDecoded = file("src/main/jniLibs/arm64-v8a/libtinyasrjni.so")
 val decodeTinyAsrJni = tasks.register("decodeTinyAsrJni") {
-    val encoded = file("tinyasr/libtinyasrjni.so.b64")
-    val decoded = file("src/main/jniLibs/arm64-v8a/libtinyasrjni.so")
+    val encoded = tinyAsrEncoded
+    val decoded = tinyAsrDecoded
     inputs.file(encoded)
     outputs.file(decoded)
     doLast {
@@ -88,10 +90,3 @@ tasks.matching {
         (it.name.contains("Jni") || it.name.contains("Native") ||
             it.name.contains("StripDebugSymbols"))
 }.configureEach { dependsOn(decodeTinyAsrJni) }
-
-// TEMP diagnostic (remove after CI green): CI log is not readable
-// from here, so surface each task name as a workflow annotation;
-// the last one before failure names the failing task.
-tasks.configureEach {
-    doFirst { println("::warning::TASK-START " + name) }
-}
