@@ -80,6 +80,10 @@ val decodeTinyAsrJni = tasks.register("decodeTinyAsrJni") {
         decoded.writeBytes(bytes)
     }
 }
+// Every task that can consume jniLibs must depend on the decode,
+// otherwise Gradle 9 fails the build on the implicit dependency
+// (merge/strip/extract-native-symbol tasks all read jniLibs).
 tasks.matching {
-    it.name.contains("JniLibFolders") || it.name.contains("StripDebugSymbols")
+    it.name.contains("Jni") || it.name.contains("Native") ||
+        it.name.contains("StripDebugSymbols")
 }.configureEach { dependsOn(decodeTinyAsrJni) }
