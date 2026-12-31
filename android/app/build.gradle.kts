@@ -1,3 +1,5 @@
+import java.util.Base64
+
 plugins {
     id("com.android.application")
     // The Flutter Gradle Plugin must be applied after the Android and Kotlin Gradle plugins.
@@ -68,28 +70,34 @@ flutter {
 // because the repo push route cannot carry binary files, and the
 // workflow file cannot be edited (GitHub App has no Workflows
 // permission), so CI cannot decode it in a workflow step either.
-// Decode into a GENERATED dir and register it as a jniLibs srcDir
-// via the task itself, so Gradle infers the dependency for every
-// merge/strip/native task. Writing into src/main/jniLibs from a
-// task failed CI runs #125-#130 at the universal build step.
+// Decode into a GENERATED dir registered as a jniLibs srcDir, and
+// make every other task depend on the decode so merge/strip/native
+// tasks never read it before it exists. NOTE: `java.util.Base64`
+// does NOT compile in a Gradle Kotlin DSL script (`java` is the
+// script accessor) — that unresolved reference failed CI #125-#131;
+// the import at the top of this file is required.
 val tinyAsrEncoded = file("tinyasr/libtinyasrjni.so.b64")
+val tinyAsrJniDir = layout.buildDirectory.dir("generated/tinyasrJniLibs")
 val decodeTinyAsrJni = tasks.register("decodeTinyAsrJni") {
     val encoded = tinyAsrEncoded
-    val outDir = layout.buildDirectory.dir("generated/tinyasrJniLibs")
+    val outDir = tinyAsrJniDir
     inputs.file(encoded)
     outputs.dir(outDir)
     doLast {
         val dest = outDir.get().asFile.resolve("arm64-v8a/libtinyasrjni.so")
         dest.parentFile.mkdirs()
-        dest.writeBytes(
-            java.util.Base64.getMimeDecoder().decode(encoded.readText())
-        )
+        dest.writeBytes(Base64.getMimeDecoder().decode(encoded.readText()))
     }
 }
 android {
     sourceSets {
         getByName("main") {
-            jniLibs.srcDir(decodeTinyAsrJni)
+            jniLibs.srcDir(tinyAsrJniDir.get().asFile)
         }
+    }
+}
+tasks.configureEach {
+    if (name != "decodeTinyAsrJni" && name != "clean") {
+        dependsOn(decodeTinyAsrJni)
     }
 }
