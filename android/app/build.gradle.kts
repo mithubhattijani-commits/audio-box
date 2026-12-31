@@ -62,31 +62,34 @@ flutter {
     source = "../.."
 }
 
-// TinyASR JNI lib (v1.0.30): the prebuilt arm64 .so is committed as
-// base64 text (android/app/tinyasr/libtinyasrjni.so.b64, sha256 of the
-// decoded .so: 0280a9e70f0e621e65980db88ffb771defe6f4d0f8d566c3fed4ba668ad9cc4c)
-// because the repo push route cannot carry binary files. Decode it
-// into jniLibs before any JNI merge/strip task so CI needs no Rust/NDK
-// step. Rebuild recipe: tools/build-tinyasr-jni.sh, then re-encode.
+// TinyASR JNI lib (v1.0.30): prebuilt arm64 .so committed as base64
+// text (android/app/tinyasr/libtinyasrjni.so.b64, decoded sha256
+// 0280a9e70f0e621e65980db88ffb771defe6f4d0f8d566c3fed4ba668ad9cc4c)
+// because the repo push route cannot carry binary files, and the
+// workflow file cannot be edited (GitHub App has no Workflows
+// permission), so CI cannot decode it in a workflow step either.
+// Decode into a GENERATED dir and register it as a jniLibs srcDir
+// via the task itself, so Gradle infers the dependency for every
+// merge/strip/native task. Writing into src/main/jniLibs from a
+// task failed CI runs #125-#130 at the universal build step.
 val tinyAsrEncoded = file("tinyasr/libtinyasrjni.so.b64")
-val tinyAsrDecoded = file("src/main/jniLibs/arm64-v8a/libtinyasrjni.so")
 val decodeTinyAsrJni = tasks.register("decodeTinyAsrJni") {
     val encoded = tinyAsrEncoded
-    val decoded = tinyAsrDecoded
+    val outDir = layout.buildDirectory.dir("generated/tinyasrJniLibs")
     inputs.file(encoded)
-    outputs.file(decoded)
+    outputs.dir(outDir)
     doLast {
-        val bytes = java.util.Base64.getMimeDecoder()
-            .decode(encoded.readText())
-        decoded.parentFile.mkdirs()
-        decoded.writeBytes(bytes)
+        val dest = outDir.get().asFile.resolve("arm64-v8a/libtinyasrjni.so")
+        dest.parentFile.mkdirs()
+        dest.writeBytes(
+            java.util.Base64.getMimeDecoder().decode(encoded.readText())
+        )
     }
 }
-// Every task that can consume jniLibs must depend on the decode,
-// otherwise Gradle 9 fails the build on the implicit dependency
-// (merge/strip/extract-native-symbol tasks all read jniLibs).
-tasks.matching {
-    it.name != "decodeTinyAsrJni" &&
-        (it.name.contains("Jni") || it.name.contains("Native") ||
-            it.name.contains("StripDebugSymbols"))
-}.configureEach { dependsOn(decodeTinyAsrJni) }
+android {
+    sourceSets {
+        getByName("main") {
+            jniLibs.srcDir(decodeTinyAsrJni)
+        }
+    }
+}
